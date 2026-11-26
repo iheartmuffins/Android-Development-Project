@@ -21,6 +21,9 @@ interface EventSpaceDao {
     @Query("SELECT * FROM event_spaces WHERE id = :id LIMIT 1")
     suspend fun getSpaceByIdOnce(id: Long): EventSpaceEntity?
 
+    @Query("SELECT * FROM event_spaces ORDER BY id ASC")
+    suspend fun getAllSpacesOnce(): List<EventSpaceEntity>
+
     @Query("SELECT COUNT(*) FROM event_spaces")
     suspend fun countSpaces(): Int
 

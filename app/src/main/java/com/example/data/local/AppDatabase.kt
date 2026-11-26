@@ -5,13 +5,49 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.example.data.model.BidPeriodEntity
+import com.example.data.model.BidProposalEntity
+import com.example.data.model.BookingLifecycleEventEntity
+import com.example.data.model.CatalogueItemEntity
+import com.example.data.model.ConfirmedBookingEntity
+import com.example.data.model.DateOverrideEntity
 import com.example.data.model.EventSpaceEntity
+import com.example.data.model.NegotiationHistoryEventEntity
+import com.example.data.model.SlotOverrideEntity
+import com.example.data.model.TeamMemberEntity
+import com.example.data.model.TeamRoleEntity
+import com.example.data.model.UnusabilityClaimEntity
+import com.example.data.model.UserProfileEntity
 
-@Database(entities = [EventSpaceEntity::class], version = 2, exportSchema = false)
+@Database(
+    entities = [
+        EventSpaceEntity::class,
+        DateOverrideEntity::class,
+        SlotOverrideEntity::class,
+        BidProposalEntity::class,
+        BidPeriodEntity::class,
+        NegotiationHistoryEventEntity::class,
+        ConfirmedBookingEntity::class,
+        BookingLifecycleEventEntity::class,
+        UnusabilityClaimEntity::class,
+        TeamRoleEntity::class,
+        TeamMemberEntity::class,
+        UserProfileEntity::class,
+        CatalogueItemEntity::class
+    ],
+    version = 16,
+    exportSchema = false
+)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun eventSpaceDao(): EventSpaceDao
+    abstract fun scheduleDao(): ScheduleDao
+    abstract fun bidDao(): BidDao
+    abstract fun bookingDao(): BookingDao
+    abstract fun roleManagementDao(): RoleManagementDao
+    abstract fun userProfileDao(): UserProfileDao
+    abstract fun catalogueDao(): CatalogueDao
 
     companion object {
         @Volatile

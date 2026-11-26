@@ -8,6 +8,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+import com.example.data.model.AddOnJsonCodec
+import com.example.data.model.CustomQuestionConfig
+import com.example.data.model.CustomQuestionKind
+import com.example.data.model.OpenAnswerType
+
 class EventSpaceRepository(private val dao: EventSpaceDao) {
 
     val allSpaces: Flow<List<EventSpaceEntity>> = dao.getAllSpaces()
@@ -60,6 +65,34 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
                 })
             }.toString()
 
+            val ballroomQuestions = listOf(
+                CustomQuestionConfig(
+                    id = "q_ballroom_catering",
+                    questionText = "Will you bring an external licensed caterer or alcohol service?",
+                    kind = CustomQuestionKind.FIXED,
+                    fixedOptions = listOf("External Licensed Caterer", "Bar / Alcohol Service", "No Food or Drinks"),
+                    allowMultipleSelections = true,
+                    isRequired = true
+                ),
+                CustomQuestionConfig(
+                    id = "q_ballroom_layout",
+                    questionText = "Preferred seating layout & stage notes",
+                    kind = CustomQuestionKind.OPEN,
+                    openAnswerType = OpenAnswerType.LONG_TEXT,
+                    isRequired = false
+                )
+            )
+
+            val loftQuestions = listOf(
+                CustomQuestionConfig(
+                    id = "q_loft_crew",
+                    questionText = "Total crew / production team size",
+                    kind = CustomQuestionKind.OPEN,
+                    openAnswerType = OpenAnswerType.NUMBER,
+                    isRequired = true
+                )
+            )
+
             val ballroom = EventSpaceEntity(
                 name = "Grand Oak Ballroom",
                 tags = listOf("Weddings", "Galas", "Conferences", "Banquets"),
@@ -71,7 +104,7 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
                     "Audio/Visual" to "Dual 4K Laser Projectors & Wireless Shure Microphones",
                     "Kitchen" to "Commercial Catering Preparation Station"
                 ),
-                address = "1400 Grand Boulevard, Financial District",
+                address = "1400 Grand Boulevard, Financial District, San Francisco",
                 operatingWindowsJson = sampleBallroomWindows,
                 slotDurationAmount = 60,
                 slotDurationUnit = "MINUTES",
@@ -80,12 +113,32 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
                 unavailableDatesJson = JSONArray(listOf("2026-11-26", "2026-12-25")).toString(),
                 isBiddingEnabled = true,
                 minAcceptableBidPerSlot = 120.0,
-                isPlatformPaymentsEnabled = true,
-                refundCutoffDays = 14,
-                paymentGateTimerMinutes = 60,
+                isPlatformPaymentsEnabled = false,
                 additionalInfo = "Valet parking available at North Gate. Amplified music allowed until 23:00.",
                 coverImageUri = "sample://ballroom",
+                imageUrisJson = JSONArray(listOf("sample://ballroom", "sample://ballroom_2")).toString(),
+                customQuestionsJson = AddOnJsonCodec.serializeQuestions(ballroomQuestions),
+                additionalSpacesEnabled = true,
+                facilitiesEnabled = true,
                 isDisabled = false
+            )
+
+            val courtyardQuestions = listOf(
+                CustomQuestionConfig(
+                    id = "q_courtyard_tent",
+                    questionText = "Do you plan to bring an outdoor tent or acoustic stage?",
+                    kind = CustomQuestionKind.FIXED,
+                    fixedOptions = listOf("Clear-Top Tent", "Acoustic Stage Only", "Open Lawn Setup"),
+                    allowMultipleSelections = false,
+                    isRequired = true
+                ),
+                CustomQuestionConfig(
+                    id = "q_courtyard_decor",
+                    questionText = "Floral or lighting setup notes",
+                    kind = CustomQuestionKind.OPEN,
+                    openAnswerType = OpenAnswerType.SHORT_TEXT,
+                    isRequired = false
+                )
             )
 
             val loft = EventSpaceEntity(
@@ -99,7 +152,7 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
                     "Furniture" to "6 Modular Work Tables & 45 Herman Miller Chairs",
                     "Connectivity" to "Gigabit Fiber Wi-Fi 6"
                 ),
-                address = "240 Mercer Street, Floor 3",
+                address = "240 Mercer Street, SoMa, San Francisco",
                 operatingWindowsJson = sampleStudioWindows,
                 slotDurationAmount = 60,
                 slotDurationUnit = "MINUTES",
@@ -108,16 +161,69 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
                 unavailableDatesJson = JSONArray(listOf("2026-12-01")).toString(),
                 isBiddingEnabled = true,
                 minAcceptableBidPerSlot = 50.0,
-                isPlatformPaymentsEnabled = false, // Platform payments disabled -> Two-way agreement path
-                refundCutoffDays = 7,
-                paymentGateTimerMinutes = 30,
+                isPlatformPaymentsEnabled = false,
                 additionalInfo = "Freight elevator accessible from alleyway. Quiet hours begin after 21:00.",
                 coverImageUri = "sample://loft",
+                imageUrisJson = JSONArray(listOf("sample://loft", "sample://loft_2")).toString(),
+                customQuestionsJson = AddOnJsonCodec.serializeQuestions(loftQuestions),
+                additionalSpacesEnabled = true,
+                facilitiesEnabled = true,
                 isDisabled = false
             )
 
-            dao.insertSpace(ballroom)
-            dao.insertSpace(loft)
+            val courtyard = EventSpaceEntity(
+                name = "Sunset Garden Courtyard",
+                tags = listOf("Weddings", "Receptions", "Corporate Retreats", "Pop-ups"),
+                description = "Open-air botanical courtyard overlooking the bay with string canopy lighting, heated pergola lounge, and landscaped lawn.",
+                spaceType = "Outdoor",
+                capacity = 120,
+                customSpecifications = mapOf(
+                    "Lighting" to "Warm Edison String Canopy & Pathway Uplights",
+                    "Parking" to "On-Site Dedicated Lot for 40 Vehicles",
+                    "Audio/Visual" to "Weatherproof PA Sound System & Wireless Mic"
+                ),
+                address = "880 Bayfront Terrace, Marina District, San Francisco",
+                operatingWindowsJson = sampleStudioWindows,
+                slotDurationAmount = 60,
+                slotDurationUnit = "MINUTES",
+                startingPricePerSlot = 110.0,
+                currency = "USD",
+                unavailableDatesJson = JSONArray(listOf("2026-12-24")).toString(),
+                isBiddingEnabled = false, // Fixed-rate venue
+                minAcceptableBidPerSlot = null,
+                isPlatformPaymentsEnabled = false,
+                additionalInfo = "Acoustic and amplified music allowed until 21:30. Weather tents permitted upon request.",
+                coverImageUri = "sample://courtyard",
+                imageUrisJson = JSONArray(listOf("sample://courtyard", "sample://ballroom_2")).toString(),
+                customQuestionsJson = AddOnJsonCodec.serializeQuestions(courtyardQuestions),
+                additionalSpacesEnabled = true,
+                facilitiesEnabled = true,
+                isDisabled = false
+            )
+
+            val ballroomId = dao.insertSpace(ballroom)
+            val loftId = dao.insertSpace(loft)
+            val courtyardId = dao.insertSpace(courtyard)
+
+            // Link existing configured spaces as optional Additional Event Spaces
+            dao.updateSpace(
+                ballroom.copy(
+                    id = ballroomId,
+                    linkedAdditionalSpaceIdsJson = AddOnJsonCodec.serializeLongList(listOf(courtyardId, loftId))
+                )
+            )
+            dao.updateSpace(
+                loft.copy(
+                    id = loftId,
+                    linkedAdditionalSpaceIdsJson = AddOnJsonCodec.serializeLongList(listOf(courtyardId))
+                )
+            )
+            dao.updateSpace(
+                courtyard.copy(
+                    id = courtyardId,
+                    linkedAdditionalSpaceIdsJson = AddOnJsonCodec.serializeLongList(listOf(ballroomId))
+                )
+            )
         }
     }
 }

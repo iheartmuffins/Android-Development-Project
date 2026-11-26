@@ -46,17 +46,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.CatalogueItemEntity
 import com.example.data.model.EventSpaceEntity
 import com.example.data.model.OperatingWindow
-import com.example.ui.components.VenueCoverImage
+import com.example.ui.components.HelpTooltipButton
+import com.example.ui.components.SectionSurfaceCard
+import com.example.ui.components.StatusBadgePill
+import com.example.ui.components.VenuePhotoCarousel
 import com.example.ui.theme.StatusActive
 import com.example.ui.theme.StatusActiveContainer
 import com.example.ui.theme.StatusDisabled
+import com.example.ui.theme.StatusDisabledContainer
+import com.example.ui.theme.StatusNegotiation
+import com.example.ui.theme.StatusNegotiationContainer
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 
@@ -67,6 +78,14 @@ fun EventSpaceDetailScreen(
     onNavigateBack: () -> Unit,
     onEditSpace: () -> Unit,
     onSetDisabled: (Boolean) -> Unit,
+    linkedSpaces: List<EventSpaceEntity> = emptyList(),
+    spaceFacilities: List<CatalogueItemEntity> = emptyList(),
+    onToggleFacilitiesEnabled: (Boolean) -> Unit = {},
+    onToggleFacilityDisabled: (CatalogueItemEntity, Boolean) -> Unit = { _, _ -> },
+    onViewFacility: (CatalogueItemEntity) -> Unit = {},
+    onAlterFacility: (CatalogueItemEntity) -> Unit = {},
+    onDeleteFacility: (CatalogueItemEntity) -> Unit = {},
+    onAddFacility: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -95,12 +114,14 @@ fun EventSpaceDetailScreen(
                         Text(
                             text = space.name,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "OWNER / SELLER MODE • View Event Space",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.secondary
                         )
                     }
                 },
@@ -117,6 +138,11 @@ fun EventSpaceDetailScreen(
                     }
                 },
                 actions = {
+                    HelpTooltipButton(
+                        title = stringResource(R.string.help_space_detail_title),
+                        body = stringResource(R.string.help_space_detail_body),
+                        testTag = "detail_help_btn"
+                    )
                     // Small TopAppBar button -> Icon only
                     IconButton(
                         onClick = onEditSpace,
@@ -178,7 +204,7 @@ fun EventSpaceDetailScreen(
         ) {
             // SECTION 1: Event Space Details (Read-Only Mirror)
             item {
-                SectionCard(title = "1. EVENT SPACE DETAILS") {
+                SectionSurfaceCard(title = "1. EVENT SPACE DETAILS") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -195,7 +221,11 @@ fun EventSpaceDetailScreen(
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (isActive) "Active" else "Disabled",
+                                text = if (isActive) {
+                                    stringResource(R.string.badge_active)
+                                } else {
+                                    stringResource(R.string.badge_disabled)
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isActive) StatusActive else StatusDisabled
@@ -236,23 +266,77 @@ fun EventSpaceDetailScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Dedicated semantic mode & status badge row
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StatusBadgePill(
+                            label = if (isActive) {
+                                stringResource(R.string.badge_active)
+                            } else {
+                                stringResource(R.string.badge_disabled)
+                            },
+                            containerColor = if (isActive) StatusActiveContainer else StatusDisabledContainer,
+                            contentColor = if (isActive) StatusActive else StatusDisabled
+                        )
+                        StatusBadgePill(
+                            label = if (space.isBiddingEnabled) {
+                                stringResource(R.string.badge_bidding_open)
+                            } else {
+                                stringResource(R.string.badge_fixed_rate)
+                            },
+                            containerColor = if (space.isBiddingEnabled) {
+                                StatusNegotiationContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            contentColor = if (space.isBiddingEnabled) {
+                                StatusNegotiation
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    ReadOnlyFieldLabel("Space Cover Picture")
+                    val spaceImages = remember(space.imageUrisJson, space.coverImageUri) {
+                        space.allImageUris()
+                    }
+                    ReadOnlyFieldLabel(
+                        if (spaceImages.size > 1) "Space Pictures (${spaceImages.size})" else "Space Pictures"
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
-                    VenueCoverImage(
-                        coverImageUri = space.coverImageUri,
+                    VenuePhotoCarousel(
+                        imageUris = spaceImages,
                         spaceType = space.spaceType,
                         spaceName = space.name,
+                        height = 190.dp,
+                        testTagPrefix = "detail_photo",
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
+                            .graphicsLayer { alpha = if (isActive) 1f else 0.58f }
                             .testTag("detail_cover_image")
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    ReadOnlyFieldLabel("Event Tags / Suitable Uses")
+                    ReadOnlyFieldLabel("Description & Space Overview")
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = space.description.ifBlank { "No description provided." },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (space.description.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            // SECTION 2: Event Tags (Standalone Read-Only Mirror)
+            item {
+                SectionSurfaceCard(title = "2. EVENT TAGS") {
+                    ReadOnlyFieldLabel("Suitable Event Types / Tags")
                     Spacer(modifier = Modifier.height(6.dp))
                     if (space.tags.isEmpty()) {
                         ReadOnlyMutedValue("No tags configured")
@@ -276,22 +360,12 @@ fun EventSpaceDetailScreen(
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    ReadOnlyFieldLabel("Description & Space Overview")
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = space.description.ifBlank { "No description provided." },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (space.description.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                    )
                 }
             }
 
-            // SECTION 2: Specifications (Read-Only Mirror)
+            // SECTION 3: Specifications (Read-Only Mirror)
             item {
-                SectionCard(title = "2. SPECIFICATIONS") {
+                SectionSurfaceCard(title = "3. SPECIFICATIONS") {
                     ReadOnlyKeyValueRow("Space Type", space.spaceType)
                     Spacer(modifier = Modifier.height(8.dp))
                     ReadOnlyKeyValueRow("Guest Capacity", "${space.capacity} people")
@@ -332,9 +406,9 @@ fun EventSpaceDetailScreen(
                 }
             }
 
-            // SECTION 3: Location (Read-Only Mirror)
+            // SECTION 4: Location (Read-Only Mirror)
             item {
-                SectionCard(title = "3. LOCATION") {
+                SectionSurfaceCard(title = "4. LOCATION") {
                     ReadOnlyFieldLabel("Physical Address / Location Details")
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -345,9 +419,9 @@ fun EventSpaceDetailScreen(
                 }
             }
 
-            // SECTION 4: Operating Availability & Time-Slot Sizing (Read-Only Mirror)
+            // SECTION 5: Operating Availability & Time-Slot Sizing (Read-Only Mirror)
             item {
-                SectionCard(title = "4. OPERATING AVAILABILITY & TIME-SLOT SIZING") {
+                SectionSurfaceCard(title = "5. OPERATING AVAILABILITY & TIME-SLOT SIZING") {
                     ReadOnlyFieldLabel("Operating Time Windows")
                     Spacer(modifier = Modifier.height(6.dp))
 
@@ -414,9 +488,9 @@ fun EventSpaceDetailScreen(
                 }
             }
 
-            // SECTION 5: Unavailable Dates (Read-Only Mirror)
+            // SECTION 6: Unavailable Dates (Read-Only Mirror)
             item {
-                SectionCard(title = "5. UNAVAILABLE DATES") {
+                SectionSurfaceCard(title = "6. UNAVAILABLE DATES") {
                     if (unavailableDates.isEmpty()) {
                         ReadOnlyMutedValue("No blocked or unavailable dates configured.")
                     } else {
@@ -442,9 +516,9 @@ fun EventSpaceDetailScreen(
                 }
             }
 
-            // SECTION 6: Bidding & Platform Payments (Read-Only Mirror)
+            // SECTION 7: Bidding & Reservation Policy (Reservations-Only v1)
             item {
-                SectionCard(title = "6. BIDDING & PLATFORM PAYMENTS") {
+                SectionSurfaceCard(title = "7. BIDDING & RESERVATION POLICY") {
                     ReadOnlyKeyValueRow(
                         label = "Enable Bidding",
                         value = if (space.isBiddingEnabled) "ON" else "OFF",
@@ -460,65 +534,84 @@ fun EventSpaceDetailScreen(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    ReadOnlyKeyValueRow(
-                        label = "Enable Platform Payments",
-                        value = if (space.isPlatformPaymentsEnabled) "ON" else "OFF",
-                        valueColor = if (space.isPlatformPaymentsEnabled) MaterialTheme.colorScheme.primary else StatusDisabled
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (space.isPlatformPaymentsEnabled) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth()
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                ReadOnlyKeyValueRow("Refund Cutoff", "${space.refundCutoffDays} days before booking")
-                                Spacer(modifier = Modifier.height(4.dp))
-                                ReadOnlyKeyValueRow("Payment Gate Timer", "${space.paymentGateTimerMinutes} minutes")
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "• Post-cutoff voluntary cancellation: Customer receives 50% refund less holding costs; provider receives 50%.\n• Provider confirms availability commitment at cutoff to release first 50% payout.\n• Provider-caused space unusability (≥20% booked time lost & space not used): 100% full refund.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "No platform payment gateway will be opened. Final booking confirmation uses the two-way mutual agreement path where both parties press 'Agree'.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Reservations-only booking: confirmed via two-way mutual agreement between owner and customer.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
                         }
                     }
                 }
             }
 
-            // SECTION 7: Additional Information (Read-Only Mirror)
+            // SECTION 8: Additional Event Spaces (Read-Only Mirror)
             item {
-                SectionCard(title = "7. ADDITIONAL INFORMATION") {
+                ReadOnlyLinkedAddOnsCard(
+                    title = "8. ADDITIONAL EVENT SPACES",
+                    linkedSpaces = if (space.additionalSpacesEnabled) linkedSpaces else emptyList(),
+                    linkedCatalogueItems = emptyList(),
+                    showOwnerPrivatePricing = true,
+                    modifier = Modifier.testTag("owner_detail_linked_addons_card")
+                )
+            }
+
+            // SECTION 9: Interactive Space-Owned Facilities & Services Management
+            item {
+                SpaceFacilitiesServicesSection(
+                    title = "9. FACILITIES & SERVICES",
+                    enabled = space.facilitiesEnabled,
+                    items = spaceFacilities,
+                    onToggleEnabled = onToggleFacilitiesEnabled,
+                    onToggleItemDisabled = { item, disabledNow ->
+                        onToggleFacilityDisabled(item, disabledNow)
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                if (disabledNow) "${item.name} disabled." else "${item.name} enabled."
+                            )
+                        }
+                    },
+                    onViewItem = onViewFacility,
+                    onAlterItem = onAlterFacility,
+                    onDeleteItem = { item ->
+                        onDeleteFacility(item)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("${item.name} deleted.")
+                        }
+                    },
+                    onAddFacilityOrService = onAddFacility
+                )
+            }
+
+            // SECTION 10: Additional Bidder Questions (Read-Only Mirror)
+            item {
+                val configuredQuestions = remember(space.customQuestionsJson) { space.customQuestions() }
+                ReadOnlyCustomQuestionsConfigCard(
+                    title = "10. ADDITIONAL BIDDER QUESTIONS",
+                    questions = configuredQuestions,
+                    modifier = Modifier.testTag("owner_detail_custom_questions_card")
+                )
+            }
+
+            // SECTION 11: Additional Information (Read-Only Mirror)
+            item {
+                SectionSurfaceCard(title = "11. ADDITIONAL INFORMATION") {
                     ReadOnlyFieldLabel("Access rules, parking instructions, noise restrictions")
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

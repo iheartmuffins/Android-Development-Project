@@ -1,3 +1,106 @@
 <resources>
     <string name="app_name">VenueOps</string>
+    <string name="help_button_cd">View screen guide</string>
+    <string name="help_got_it">Got it</string>
+    <string name="help_owner_spaces_title">Owner Event Spaces</string>
+    <string name="help_owner_spaces_body">Manage all event spaces you offer here.\n\n• Active / Disabled Switch: Pauses a space from new marketplace bookings without deleting it or affecting existing confirmed bookings.\n• View &amp; Edit: Inspect read-only space settings or update photos, operating windows, pricing, and payment rules.</string>
+    <string name="help_space_detail_title">Space Configuration Guide</string>
+    <string name="help_space_detail_body">Review the full setup of your event space in read-only layout.\n\n• Payment Gate ON: Customers verify payment before the booking timer expires, with automatic cutoff &amp; refund rules.\n• Payment Gate OFF: Bookings finalize via the Two-Way Mutual Agreement path where both parties press Agree.\n• Private Minimum Bid: Stays hidden from customers and filters low bids automatically.</string>
+    <string name="badge_payment_gate">Payment Gate</string>
+    <string name="badge_two_way_agree">Two-Way Agree</string>
+    <string name="badge_bidding_open">Bidding Open</string>
+    <string name="badge_fixed_rate">Fixed Rate</string>
+    <string name="badge_active">Active</string>
+    <string name="badge_disabled">Disabled</string>
+    <string name="help_space_form_title">Event Space Setup Guide</string>
+    <string name="help_space_form_body">Use the 3-step bar at the top when creating or editing an event space:\n\n• Step 1 (Details): Add multiple space photos, enter the name and overview, tag suitable event types, and manage specifications. Added custom specifications appear in an editable left/right carousel.\n• Step 2 (Schedule): Set physical location, operating availability windows, slot sizing, starting price, and unavailable dates.\n• Step 3 (Bidding): Configure bidding, private minimum bid, platform payment policies, and additional venue rules.\n• Save Changes stays disabled until you make a change on any step.</string>
+    <string name="picker_select_unavailable_date">Select Unavailable Date</string>
+    <string name="picker_confirm">Confirm</string>
+    <string name="picker_cancel">Cancel</string>
+    <string name="picker_from">From</string>
+    <string name="picker_to">To</string>
+    <string name="action_schedule">Schedule</string>
+    <string name="action_view_details">View details</string>
+    <string name="action_search_dates">Search Dates</string>
+    <string name="action_save_day_config">Save Day Configuration</string>
+    <string name="action_reset_defaults">Reset Defaults</string>
+    <string name="tab_day_configuration">Day configuration</string>
+    <string name="tab_time_slots">Time slots</string>
+    <string name="badge_open">Open</string>
+    <string name="badge_closed">Closed</string>
+    <string name="badge_inherited">Inherited</string>
+    <string name="badge_custom_override">Custom Override</string>
+    <string name="badge_slot_off">Off</string>
+    <string name="help_schedule_overview_title">Date &amp; Schedule Overview</string>
+    <string name="help_schedule_overview_body">Monitor daily availability and configure specific dates for this space.\n\n• Next 7 Calendar Days: Swipe horizontally to inspect upcoming slot counts, holds, and pending bids.\n• From / To Date Search: Pick a range or quick preset. Searching a single day opens that date directly; multi-day searches group results by month.</string>
+    <string name="help_date_management_title">Selected Date Management</string>
+    <string name="help_date_management_body">Manage one specific calendar date without changing your space defaults.\n\n• Day configuration: Toggle Open/Closed, adjust operating windows, slot duration, starting price, or private minimum bid.\n• Time slots: Inspect chronological slots and toggle individual slots ON/OFF (turning a slot OFF requires typing CONFIRM).</string>
+    <string name="help_slot_proposals_title">Slot Inventory &amp; Bids</string>
+    <string name="help_slot_proposals_body">Inspect the exact status and incoming proposals for this generated time slot.\n\n• Disabling a slot rejects affected pending bids (once bidding is active) and requires typing CONFIRM.</string>
+    <string name="role_owner">Owner</string>
+    <string name="role_customer">Customer</string>
+    <string name="role_switch_to_customer_cd">Switch to Customer marketplace view</string>
+    <string name="role_switch_to_owner_cd">Switch to Owner spaces view</string>
+    <string name="customer_search_placeholder">Search venues, addresses, tags, or specs…</string>
+    <string name="customer_filter_cd">Filter spaces by date range, time slots, guests, price, and payment options</string>
+    <string name="customer_badge_online_payment">Online Payment</string>
+    <string name="customer_badge_direct_agreement">Direct Agreement</string>
+    <string name="help_customer_marketplace_title">Customer Marketplace</string>
+    <string name="help_customer_marketplace_body">Browse active rentable event spaces.\n\n• Search &amp; Quick Tags: Search by name, address, tags, or specs, and tap one or more Event Tag or Attribute pills directly below the search bar to highlight and filter.\n• Deep Filters: Tap the filter icon to filter by From/To Dates &amp; Time Slot availability, Min/Max Guests, Min/Max Price, and Reservations or Direct Payments.\n• Venue Management: Enable host tools and switch to Venue Management anytime from the Profile tab.</string>
+    <string name="help_customer_filter_title">Filter Event Spaces</string>
+    <string name="help_customer_filter_body" formatted="false">Combine multiple criteria to find the right venue:\n\n• Dates &amp; Time Slots: Pick a From Date, To Date, and/or From–To hours to check live open slot availability (excluding closed days and accepted bids).\n• Guest Capacity &amp; Price: Enter Min/Max Guests and Min/Max Price per slot.\n• Booking &amp; Payment Options: Tap Reservations (Direct Agreement) and/or Direct Payments (Online Payment).\n• Attributes, Space Type &amp; Sort: Tap specification attributes, space types, and sort order. The Apply button shows the live matching venue count.</string>
+    <string name="action_place_bid">Place a Bid</string>
+    <string name="action_request_booking">Request Booking</string>
+    <string name="action_add_booking_period">Add Booking Period</string>
+    <string name="action_submit_bid">Submit Bid</string>
+    <string name="action_submit_request">Submit Request</string>
+    <string name="action_browse_spaces">Browse Spaces</string>
+    <string name="customer_my_bids_cd">View my submitted bids</string>
+    <string name="bid_rejected_generic_message">Your bid has been rejected.</string>
+    <string name="help_customer_space_detail_title">Event Space Details</string>
+    <string name="help_customer_space_detail_body">Review this venue\'s specifications, operating hours, starting price per slot, and confirmation policy before submitting a proposal.\n\n• Submitting a bid does not charge payment or reserve slots immediately.\n• Actual open slots for any date are verified live on the next screen.</string>
+    <string name="help_bid_submission_title">Submitting a Booking Proposal</string>
+    <string name="help_bid_submission_body">Build one complete proposal covering one or more dates and time slots:\n\n• Pick a Date, then tap any available time slots to toggle them on or off (far-apart slots automatically group into separate blocks).\n• Enter your offer and tap Add Booking Period to review added blocks in the Added Booking Periods carousel below.\n• Complete the Intended Use details once for your entire proposal and tap Submit.\n• All selected slots are revalidated live on submission.</string>
+    <string name="help_customer_bids_title">My Submitted Bids</string>
+    <string name="help_customer_bids_body">Track every booking proposal you have submitted across venues.\n\n• Pending Review: Waiting for provider review.\n• Rejected: Proposal was declined.\n• Multi-date proposals are tracked and negotiated together as one unit.</string>
+    <string name="owner_bids_inbox_cd">View incoming customer bids</string>
+    <string name="help_owner_bids_title">Owner Bid Management</string>
+    <string name="help_owner_bids_body">Review, negotiate, and finalize customer booking proposals across your event spaces.\n\n• Needs Action: Proposals waiting for your review or ready for Final Review.\n• Waiting: Counteroffers awaiting customer reply or active confirmation gates.\n• Confirmed: Finalized Paid or Reserved bookings.</string>
+    <string name="help_proposal_review_title">Staged Proposal Negotiation</string>
+    <string name="help_proposal_review_body">All decisions are staged in your draft until you tap Send.\n\n• Incoming Alterations / Removals: Choose Accept or Reject on each proposed change.\n• Counter-Changes: Alter a period\'s date, continuous slots, or offer price, or propose removing a period (at least 1 period must remain).\n• Version History: Tap View History on any block to inspect immutable past versions.\n• Final Review: Once all terms are accepted with no new changes, verify the complete proposal before opening the payment or agreement gate.</string>
+    <string name="help_block_history_title">Immutable Negotiation History</string>
+    <string name="help_block_history_body">Every submitted negotiation round creates an immutable version record showing who acted, timestamp, previous value, proposed value, and whether it was applied, kept, or removed.</string>
+    <string name="help_final_review_title">Final Review &amp; Confirmation Gate</string>
+    <string name="help_final_review_body">Verify that every agreed date, time slot, offer price, and policy is accurate before triggering confirmation.\n\n• This screen is read-only. If anything looks wrong, go back to Negotiation to propose an alteration.\n• Payment Gate spaces confirm as Paid once the customer completes payment.\n• Direct Agreement spaces confirm as Reserved once the customer presses Agree.</string>
+    <string name="owner_bookings_cd">View confirmed bookings</string>
+    <string name="customer_bookings_cd">View my confirmed bookings</string>
+    <string name="help_bookings_list_title">Confirmed Bookings</string>
+    <string name="help_bookings_list_body" formatted="false">Manage all finalized bookings handed over from Bid Management.\n\n• Paid: Online platform payment succeeded with 50% + 50% staged payout tracking.\n• Reserved: Direct two-way agreement completed with offline settlement.\n• Filter by Paid, Reserved, Cancelled, or Completed to inspect immutable snapshots and post-confirmation activity.</string>
+    <string name="help_booking_snapshot_title">Immutable Booking Agreement Snapshot</string>
+    <string name="help_booking_snapshot_body" formatted="false">Once confirmed, the agreed proposal version is locked as a read-only record.\n\n• View Negotiation History: Inspect all past versions without modifying the agreement.\n• Payout Progress (Paid bookings): 50% released when provider confirms availability at the refund cutoff; remaining 50% held until the 3-day post-function evidence window closes.\n• Cancellations &amp; Claims: Recorded as separate lifecycle events and apply to the complete booking.</string>
+    <string name="help_evidence_submission_title">Space Unusability Refund Claim</string>
+    <string name="help_evidence_submission_body" formatted="false">Eligible Paid bookings qualify for a 100% refund when ALL conditions are met:\n\n• At least 20% of total booked time was lost due to provider failure.\n• You confirm the rented space was not used for your event.\n• Submitted with supporting evidence within 3 days after the final booking date.</string>
+    <string name="owner_roles_cd">Manage team roles and access</string>
+    <string name="help_role_management_title">Role Management &amp; Team Access</string>
+    <string name="help_role_management_body" formatted="false">Manage reusable roles and manually provisioned team accounts across your venues:\n\n• Roles Tab: Search roles by role name, toggle roles Active/Inactive, and create/edit/delete Basic or Advanced permission sets. Roles currently assigned to team members must be reassigned or have those accounts deleted first.\n• People Tab: Search accounts by person name, role name, or email. Manually create accounts with login credentials, toggle accounts Active/Disabled, edit access, or permanently delete accounts.</string>
+    <string name="help_role_editor_title">Basic &amp; Advanced Permission Editor</string>
+    <string name="help_role_editor_body" formatted="false">Configure what a role can do across Event Spaces, Date Management, Bid Management, Confirmed Bookings, and Role Administration.\n\n• Basic Mode: Toggle entire sections on to grant ordinary operations.\n• Advanced Mode: Select specific child actions. Manage actions automatically include required View permissions.\n• Switching between Basic and Advanced keeps your current selections intact.</string>
+    <string name="nav_tab_venues">Venues</string>
+    <string name="nav_tab_explore">Explore</string>
+    <string name="nav_tab_bookings">Bookings</string>
+    <string name="nav_tab_bids">Bids</string>
+    <string name="nav_tab_orders">Orders</string>
+    <string name="nav_tab_roles">Roles</string>
+    <string name="nav_tab_profile">Profile</string>
+    <string name="nav_tab_settings">Settings</string>
+    <string name="help_person_editor_title">Add or Edit Team Member</string>
+    <string name="help_person_editor_body" formatted="false">Create or update a team member\'s credentials, role permissions, and venue access:\n\n• Person Information: Enter full name, email address, contact number, and login password.\n• Role Tabs (Predefined / Custom): Choose one or more existing roles from the Predefined checkbox list, or switch to Custom to configure a collapsible inline role using Basic switches or the Enable Advanced toggle.\n• Event Spaces Dropdown: Choose which event spaces this person can access; the +X badge shows the total number of chosen spaces.</string>
+    <string name="help_role_detail_title">Role Information (Read-Only)</string>
+    <string name="help_role_detail_body" formatted="false">Inspect this reusable role\'s complete setup in read-only format:\n\n• Role Overview: View the role name, Basic/Advanced mode, assigned count, permissions count, description, and toggle Active/Inactive status.\n• Permissions Breakdown: Review every enabled permission organized by operational section.\n• Assigned Team Accounts: View everyone currently assigned to this role and tap any person to inspect their account.</string>
+    <string name="help_person_detail_title">Team Account Information (Read-Only)</string>
+    <string name="help_person_detail_body" formatted="false">Inspect this team member\'s account setup in read-only format:\n\n• Account Information: View contact details, credential status, and toggle the account Active/Disabled.\n• Assigned Roles &amp; Permissions: Review assigned roles (tap any role to inspect it) and all effective permissions across operational sections.\n• Event Spaces Access: See the exact list of event spaces this account can access.</string>
+    <string name="help_profile_edit_title">Edit Profile Information</string>
+    <string name="help_profile_edit_body" formatted="false">Update your public identity and private contact information:\n\n• Public Profile Info: Display name, host type (for owners), city, bio, and photo help build trust on listings.\n• Private Contact Info: Your email and phone stay hidden on public profiles and are only revealed on a bid or booking when both parties enable Contact Information sharing.\n• Save Changes activates only after you edit a field.</string>
+    <string name="help_owner_public_profile_title">Venue Owner Profile</string>
+    <string name="help_owner_public_profile_body" formatted="false">Review verified public information about the host managing this venue:\n\n• Trust Summary: Active venues and completed bookings are computed automatically from platform records.\n• Privacy Protected: Direct email and phone numbers are never shown publicly. Once you place a bid, both parties can opt in to share contact details.</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,15 +14,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Domain
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.Button
@@ -32,8 +38,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -42,6 +50,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -52,7 +61,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -60,12 +71,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.model.EventSpaceEntity
+import com.example.ui.components.HelpTooltipButton
+import com.example.ui.components.RoleModeSwitchPill
+import com.example.ui.components.StatusBadgePill
 import com.example.ui.components.VenueCoverImage
 import com.example.ui.eventspace.EventSpaceViewModel
 import com.example.ui.theme.StatusActive
 import com.example.ui.theme.StatusActiveContainer
 import com.example.ui.theme.StatusDisabled
+import com.example.ui.theme.StatusDisabledContainer
+import com.example.ui.theme.StatusNegotiation
+import com.example.ui.theme.StatusNegotiationContainer
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,74 +93,20 @@ fun ProviderSpacesScreen(
     onCreateSpace: () -> Unit,
     onSelectSpace: (EventSpaceEntity) -> Unit,
     onEditSpace: (EventSpaceEntity) -> Unit,
+    onScheduleSpace: (EventSpaceEntity) -> Unit,
+    onSwitchToCustomerMode: () -> Unit,
+    embeddedInShell: Boolean = false,
+    externalSnackbarHostState: SnackbarHostState? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.listUiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarHostState = externalSnackbarHostState ?: remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    Scaffold(
-        modifier = modifier.testTag("provider_spaces_screen"),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "VenueOps",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.padding(vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "${uiState.spaces.size} Spaces",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        Text(
-                            text = "OWNER / SELLER MODE • Event Spaces",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    viewModel.initFormForCreate()
-                    onCreateSpace()
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("create_space_fab")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Create Event Space"
-                )
-            }
-        }
-    ) { innerPadding ->
+    val bodyContent: @Composable (Modifier) -> Unit = { contentModifier ->
         Box(
-            modifier = Modifier
+            modifier = contentModifier
                 .fillMaxSize()
-                .padding(innerPadding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
             if (uiState.isLoading) {
@@ -172,6 +136,7 @@ fun ProviderSpacesScreen(
                             space = space,
                             onViewClick = { onSelectSpace(space) },
                             onEditClick = { onEditSpace(space) },
+                            onScheduleClick = { onScheduleSpace(space) },
                             onToggleActive = { isActiveNow ->
                                 val disabledNow = !isActiveNow
                                 viewModel.setSpaceDisabled(space.id, disabledNow)
@@ -198,6 +163,42 @@ fun ProviderSpacesScreen(
             }
         }
     }
+
+    if (embeddedInShell) {
+        Box(modifier = modifier.fillMaxSize().testTag("provider_spaces_screen")) {
+            bodyContent(Modifier)
+            if (externalSnackbarHostState == null) {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
+    } else {
+        Scaffold(
+            modifier = modifier.testTag("provider_spaces_screen"),
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                com.example.ui.components.VenuePrimaryTopBar(
+                    isOwnerMode = true,
+                    onSwitchMode = onSwitchToCustomerMode
+                )
+            },
+            floatingActionButton = {
+                com.example.ui.components.CompositeAddFab(
+                    entityIcon = Icons.Default.Domain,
+                    contentDescription = "Create Event Space",
+                    onClick = {
+                        viewModel.initFormForCreate()
+                        onCreateSpace()
+                    },
+                    testTag = "create_space_fab"
+                )
+            }
+        ) { innerPadding ->
+            bodyContent(Modifier.padding(innerPadding))
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -206,10 +207,12 @@ fun EventSpaceCard(
     space: EventSpaceEntity,
     onViewClick: () -> Unit,
     onEditClick: () -> Unit,
+    onScheduleClick: () -> Unit,
     onToggleActive: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isActive = !space.isDisabled
+    val dimmedAlpha = if (isActive) 1f else 0.58f
 
     Card(
         modifier = modifier
@@ -217,19 +220,29 @@ fun EventSpaceCard(
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onViewClick)
             .testTag("venue_card_${space.id}"),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = if (isActive) {
+                MaterialTheme.colorScheme.surface
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            }
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // 1. Header Row: Space Name, Address & Active/Disabled Switch Toggle
+            // 1. Header Row: Single-Line Truncated Name & Address + Active/Disabled Switch Toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer { alpha = dimmedAlpha }
+                ) {
                     Text(
                         text = space.name,
                         style = MaterialTheme.typography.titleMedium,
@@ -264,7 +277,11 @@ fun EventSpaceCard(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (isActive) "Active" else "Disabled",
+                        text = if (isActive) {
+                            stringResource(R.string.badge_active)
+                        } else {
+                            stringResource(R.string.badge_disabled)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isActive) StatusActive else StatusDisabled
@@ -288,7 +305,7 @@ fun EventSpaceCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 2. Single Cover Picture showing what the space looks like
+            // 2. Single Cover Picture (dimmed when disabled)
             VenueCoverImage(
                 coverImageUri = space.coverImageUri,
                 spaceType = space.spaceType,
@@ -296,16 +313,51 @@ fun EventSpaceCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(160.dp)
+                    .graphicsLayer { alpha = dimmedAlpha }
                     .testTag("venue_cover_image_${space.id}")
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Key Specs & Pricing Badges
-            Row(
+            // 3. Dedicated Status & Mode Badge Row (separated from title so tags never overlap text)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StatusBadgePill(
+                    label = if (isActive) {
+                        stringResource(R.string.badge_active)
+                    } else {
+                        stringResource(R.string.badge_disabled)
+                    },
+                    containerColor = if (isActive) StatusActiveContainer else StatusDisabledContainer,
+                    contentColor = if (isActive) StatusActive else StatusDisabled
+                )
+                if (space.isBiddingEnabled) {
+                    StatusBadgePill(
+                        label = stringResource(R.string.badge_bidding_open),
+                        containerColor = StatusNegotiationContainer,
+                        contentColor = StatusNegotiation
+                    )
+                } else {
+                    StatusBadgePill(
+                        label = stringResource(R.string.badge_fixed_rate),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 4. Key Specs & Pricing Badges
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = dimmedAlpha },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -372,7 +424,9 @@ fun EventSpaceCard(
             if (space.tags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = dimmedAlpha },
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -408,14 +462,15 @@ fun EventSpaceCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 4. Action Row: 1/2-width buttons -> Words ONLY (per Button Labelling Uniformity Rule)
+            // 4. Action Row: 1/3-width buttons -> Words ONLY (per Button Labelling Uniformity Rule)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
                     onClick = onViewClick,
+                    contentPadding = PaddingValues(horizontal = 4.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -424,12 +479,32 @@ fun EventSpaceCard(
                     Text(
                         text = "View",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onScheduleClick,
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("schedule_space_btn_${space.id}")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_schedule),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
                 Button(
                     onClick = onEditClick,
+                    contentPadding = PaddingValues(horizontal = 4.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -441,7 +516,9 @@ fun EventSpaceCard(
                     Text(
                         text = "Edit",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

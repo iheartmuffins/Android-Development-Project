@@ -2,14 +2,18 @@ package com.example.ui.eventspace
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.AddOnJsonCodec
+import com.example.data.model.CatalogueItemEntity
+import com.example.data.model.CustomQuestionConfig
 import com.example.data.model.EventSpaceEntity
 import com.example.data.model.OperatingWindow
+import com.example.data.repository.CatalogueRepository
 import com.example.data.repository.EventSpaceRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -17,15 +21,47 @@ import org.json.JSONObject
 
 data class EventSpaceListUiState(
     val spaces: List<EventSpaceEntity> = emptyList(),
+    val catalogueItems: List<CatalogueItemEntity> = emptyList(),
     val isLoading: Boolean = false
+)
+
+/**
+ * Snapshot of editable fields used to detect whether anything has changed
+ * across any of the 3 wizard steps (Details, Schedule & Location, Bidding & Add-Ons).
+ */
+data class EventSpaceFormSnapshot(
+    val name: String = "",
+    val imageUris: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val description: String = "",
+    val spaceType: String = "Indoor",
+    val capacity: String = "50",
+    val customSpecs: List<Pair<String, String>> = emptyList(),
+    val address: String = "",
+    val operatingWindows: List<OperatingWindow> = emptyList(),
+    val slotDurationAmount: String = "60",
+    val slotDurationUnit: String = "MINUTES",
+    val startingPricePerSlot: String = "50.0",
+    val currency: String = "USD",
+    val unavailableDates: List<String> = emptyList(),
+    val isBiddingEnabled: Boolean = true,
+    val minAcceptableBidPerSlot: String = "40.0",
+    val additionalInfo: String = "",
+    val customQuestions: List<CustomQuestionConfig> = emptyList(),
+    val additionalSpacesEnabled: Boolean = false,
+    val linkedAdditionalSpaceIds: List<Long> = emptyList(),
+    val facilitiesEnabled: Boolean = false,
+    val draftFacilities: List<CatalogueItemEntity> = emptyList()
 )
 
 data class EventSpaceFormState(
     val id: Long = 0,
     val isEditMode: Boolean = false,
+    val currentStep: Int = 0, // 0 = Step 1 (Details), 1 = Step 2 (Schedule), 2 = Step 3 (Bidding & Add-Ons)
     val name: String = "",
     val nameError: String? = null,
     val coverImageUri: String? = null,
+    val imageUris: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
     val newTagInput: String = "",
     val description: String = "",
@@ -47,43 +83,82 @@ data class EventSpaceFormState(
     val isBiddingEnabled: Boolean = true,
     val minAcceptableBidPerSlot: String = "40.0",
     val minBidError: String? = null,
-    val isPlatformPaymentsEnabled: Boolean = true,
-    val refundCutoffDays: String = "7",
-    val paymentGateTimerMinutes: String = "30",
     val additionalInfo: String = "",
+    val customQuestions: List<CustomQuestionConfig> = emptyList(),
+    val additionalSpacesEnabled: Boolean = false,
+    val linkedAdditionalSpaceIds: List<Long> = emptyList(),
+    val facilitiesEnabled: Boolean = false,
+    val draftFacilities: List<CatalogueItemEntity> = emptyList(), // Used only while creating a brand-new unsaved space (id == 0L)
     val isDisabled: Boolean = false,
+    val initialSnapshot: EventSpaceFormSnapshot = EventSpaceFormSnapshot(),
     val isSaving: Boolean = false,
     val saveErrorMessage: String? = null
-)
+) {
+    fun toSnapshot(): EventSpaceFormSnapshot = EventSpaceFormSnapshot(
+        name = name,
+        imageUris = imageUris,
+        tags = tags,
+        description = description,
+        spaceType = spaceType,
+        capacity = capacity,
+        customSpecs = customSpecs,
+        address = address,
+        operatingWindows = operatingWindows,
+        slotDurationAmount = slotDurationAmount,
+        slotDurationUnit = slotDurationUnit,
+        startingPricePerSlot = startingPricePerSlot,
+        currency = currency,
+        unavailableDates = unavailableDates,
+        isBiddingEnabled = isBiddingEnabled,
+        minAcceptableBidPerSlot = minAcceptableBidPerSlot,
+        additionalInfo = additionalInfo,
+        customQuestions = customQuestions,
+        additionalSpacesEnabled = additionalSpacesEnabled,
+        linkedAdditionalSpaceIds = linkedAdditionalSpaceIds,
+        facilitiesEnabled = facilitiesEnabled,
+        draftFacilities = draftFacilities
+    )
+
+    val hasUnsavedChanges: Boolean
+        get() = toSnapshot() != initialSnapshot
+
+    val step1HasError: Boolean
+        get() = nameError != null || capacityError != null
+
+    val step2HasError: Boolean
+        get() = slotDurationError != null || priceError != null
+
+    val step3HasError: Boolean
+        get() = minBidError != null
+}
 
 class EventSpaceViewModel(
-    private val repository: EventSpaceRepository
+    private val repository: EventSpaceRepository,
+    private val catalogueRepository: CatalogueRepository
 ) : ViewModel() {
 
-    val listUiState: StateFlow<EventSpaceListUiState> = repository.allSpaces
-        .map { spaces ->
-            EventSpaceListUiState(
-                spaces = spaces,
-                isLoading = false
-            )
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = EventSpaceListUiState(isLoading = true)
+    private var nextTempDraftFacilityId: Long = -1L
+
+    val listUiState: StateFlow<EventSpaceListUiState> = combine(
+        repository.allSpaces,
+        catalogueRepository.allItems
+    ) { spaces, catalogueItems ->
+        EventSpaceListUiState(
+            spaces = spaces,
+            catalogueItems = catalogueItems,
+            isLoading = false
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = EventSpaceListUiState(isLoading = true)
+    )
 
     private val _formState = MutableStateFlow(EventSpaceFormState())
     val formState: StateFlow<EventSpaceFormState> = _formState.asStateFlow()
 
     private val _selectedSpace = MutableStateFlow<EventSpaceEntity?>(null)
     val selectedSpace: StateFlow<EventSpaceEntity?> = _selectedSpace.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            repository.seedInitialDataIfEmpty()
-        }
-    }
 
     fun selectSpace(space: EventSpaceEntity?) {
         _selectedSpace.value = space
@@ -102,32 +177,54 @@ class EventSpaceViewModel(
         }
     }
 
+    fun setSpaceFacilitiesEnabled(space: EventSpaceEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = space.copy(facilitiesEnabled = enabled)
+            repository.updateSpace(updated)
+            if (_selectedSpace.value?.id == space.id) {
+                _selectedSpace.value = updated
+            }
+        }
+    }
+
     fun initFormForCreate() {
-        _formState.value = EventSpaceFormState(
-            isEditMode = false,
-            operatingWindows = listOf(
-                OperatingWindow(startTime = "09:00", endTime = "17:00", daysOfWeek = listOf("MON", "TUE", "WED", "THU", "FRI"))
+        val defaultWindows = listOf(
+            OperatingWindow(
+                id = "default_win_1",
+                startTime = "09:00",
+                endTime = "17:00",
+                daysOfWeek = listOf("MON", "TUE", "WED", "THU", "FRI")
             )
         )
+        val initial = EventSpaceFormState(
+            isEditMode = false,
+            currentStep = 0,
+            operatingWindows = defaultWindows
+        )
+        _formState.value = initial.copy(initialSnapshot = initial.toSnapshot())
     }
 
     fun initFormForEdit(space: EventSpaceEntity) {
         val parsedWindows = parseWindowsJson(space.operatingWindowsJson)
         val parsedDates = parseDatesJson(space.unavailableDatesJson)
         val specsList = space.customSpecifications.map { it.key to it.value }
+        val images = space.allImageUris()
+        val effectiveWindows = if (parsedWindows.isNotEmpty()) parsedWindows else listOf(OperatingWindow(id = "default_win_1"))
 
-        _formState.value = EventSpaceFormState(
+        val initial = EventSpaceFormState(
             id = space.id,
             isEditMode = true,
+            currentStep = 0,
             name = space.name,
-            coverImageUri = space.coverImageUri,
+            coverImageUri = images.firstOrNull(),
+            imageUris = images,
             tags = space.tags,
             description = space.description,
             spaceType = space.spaceType,
             capacity = space.capacity.toString(),
             customSpecs = specsList,
             address = space.address,
-            operatingWindows = if (parsedWindows.isNotEmpty()) parsedWindows else listOf(OperatingWindow()),
+            operatingWindows = effectiveWindows,
             slotDurationAmount = space.slotDurationAmount.toString(),
             slotDurationUnit = space.slotDurationUnit,
             startingPricePerSlot = space.startingPricePerSlot.toString(),
@@ -135,12 +232,19 @@ class EventSpaceViewModel(
             unavailableDates = parsedDates,
             isBiddingEnabled = space.isBiddingEnabled,
             minAcceptableBidPerSlot = space.minAcceptableBidPerSlot?.toString() ?: "",
-            isPlatformPaymentsEnabled = space.isPlatformPaymentsEnabled,
-            refundCutoffDays = space.refundCutoffDays.toString(),
-            paymentGateTimerMinutes = space.paymentGateTimerMinutes.toString(),
             additionalInfo = space.additionalInfo,
+            customQuestions = space.customQuestions(),
+            additionalSpacesEnabled = space.additionalSpacesEnabled || space.linkedAdditionalSpaceIds().isNotEmpty(),
+            linkedAdditionalSpaceIds = space.linkedAdditionalSpaceIds(),
+            facilitiesEnabled = space.facilitiesEnabled,
+            draftFacilities = emptyList(),
             isDisabled = space.isDisabled
         )
+        _formState.value = initial.copy(initialSnapshot = initial.toSnapshot())
+    }
+
+    fun setCurrentStep(step: Int) {
+        _formState.value = _formState.value.copy(currentStep = step.coerceIn(0, 2))
     }
 
     fun updateName(name: String) {
@@ -148,7 +252,32 @@ class EventSpaceViewModel(
     }
 
     fun updateCoverImageUri(uri: String?) {
-        _formState.value = _formState.value.copy(coverImageUri = uri)
+        val updated = if (uri.isNullOrBlank()) emptyList() else listOf(uri)
+        _formState.value = _formState.value.copy(
+            coverImageUri = updated.firstOrNull(),
+            imageUris = updated
+        )
+    }
+
+    fun addImageUris(newUris: List<String>) {
+        val clean = newUris.filter { it.isNotBlank() }
+        if (clean.isEmpty()) return
+        val merged = (_formState.value.imageUris + clean).distinct()
+        _formState.value = _formState.value.copy(
+            imageUris = merged,
+            coverImageUri = merged.firstOrNull()
+        )
+    }
+
+    fun removeImageUriAt(index: Int) {
+        val current = _formState.value.imageUris.toMutableList()
+        if (index in current.indices) {
+            current.removeAt(index)
+            _formState.value = _formState.value.copy(
+                imageUris = current,
+                coverImageUri = current.firstOrNull()
+            )
+        }
     }
 
     fun updateNewTagInput(tag: String) {
@@ -209,8 +338,16 @@ class EventSpaceViewModel(
         _formState.value = _formState.value.copy(address = address)
     }
 
-    fun addOperatingWindow() {
-        val newWindow = OperatingWindow(startTime = "09:00", endTime = "17:00", daysOfWeek = listOf("SAT", "SUN"))
+    fun addOperatingWindow(
+        startTime: String = "09:00",
+        endTime: String = "17:00",
+        daysOfWeek: List<String> = listOf("SAT", "SUN")
+    ) {
+        val newWindow = OperatingWindow(
+            startTime = startTime,
+            endTime = endTime,
+            daysOfWeek = daysOfWeek
+        )
         _formState.value = _formState.value.copy(
             operatingWindows = _formState.value.operatingWindows + newWindow
         )
@@ -269,76 +406,141 @@ class EventSpaceViewModel(
         _formState.value = _formState.value.copy(minAcceptableBidPerSlot = amount, minBidError = null)
     }
 
-    fun togglePlatformPayments(enabled: Boolean) {
-        _formState.value = _formState.value.copy(isPlatformPaymentsEnabled = enabled)
-    }
-
-    fun updateRefundCutoff(days: String) {
-        _formState.value = _formState.value.copy(refundCutoffDays = days)
-    }
-
-    fun updatePaymentGateTimer(minutes: String) {
-        _formState.value = _formState.value.copy(paymentGateTimerMinutes = minutes)
-    }
-
     fun updateAdditionalInfo(info: String) {
         _formState.value = _formState.value.copy(additionalInfo = info)
     }
 
+    fun addCustomQuestion(question: CustomQuestionConfig) {
+        val trimmedText = question.questionText.trim()
+        if (trimmedText.isBlank()) return
+        val cleaned = question.copy(
+            questionText = trimmedText,
+            fixedOptions = question.fixedOptions.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        )
+        _formState.value = _formState.value.copy(
+            customQuestions = _formState.value.customQuestions + cleaned
+        )
+    }
+
+    fun removeCustomQuestion(questionId: String) {
+        _formState.value = _formState.value.copy(
+            customQuestions = _formState.value.customQuestions.filterNot { it.id == questionId }
+        )
+    }
+
+    fun toggleAdditionalSpacesEnabled(enabled: Boolean) {
+        _formState.value = _formState.value.copy(additionalSpacesEnabled = enabled)
+    }
+
+    fun addLinkedAdditionalSpace(spaceId: Long) {
+        if (spaceId == _formState.value.id) return
+        val current = _formState.value.linkedAdditionalSpaceIds
+        if (spaceId !in current) {
+            _formState.value = _formState.value.copy(linkedAdditionalSpaceIds = current + spaceId)
+        }
+    }
+
+    fun removeLinkedAdditionalSpace(spaceId: Long) {
+        _formState.value = _formState.value.copy(
+            linkedAdditionalSpaceIds = _formState.value.linkedAdditionalSpaceIds - spaceId
+        )
+    }
+
+    fun toggleFacilitiesEnabled(enabled: Boolean) {
+        _formState.value = _formState.value.copy(facilitiesEnabled = enabled)
+    }
+
+    fun upsertDraftFacility(item: CatalogueItemEntity) {
+        val current = _formState.value.draftFacilities
+        val updated = if (item.id < 0L && current.any { it.id == item.id }) {
+            current.map { if (it.id == item.id) item else it }
+        } else {
+            val assignedId = if (item.id < 0L) item.id else nextTempDraftFacilityId--
+            current + item.copy(id = assignedId)
+        }
+        _formState.value = _formState.value.copy(draftFacilities = updated)
+    }
+
+    fun setDraftFacilityDisabled(tempId: Long, isDisabled: Boolean) {
+        _formState.value = _formState.value.copy(
+            draftFacilities = _formState.value.draftFacilities.map {
+                if (it.id == tempId) it.copy(isDisabled = isDisabled) else it
+            }
+        )
+    }
+
+    fun deleteDraftFacility(tempId: Long) {
+        _formState.value = _formState.value.copy(
+            draftFacilities = _formState.value.draftFacilities.filterNot { it.id == tempId }
+        )
+    }
+
     fun saveSpace(onSuccess: (EventSpaceEntity) -> Unit): Boolean {
         val state = _formState.value
-        var hasError = false
+        var firstErrorStep: Int? = null
 
-        // 1. Validate space name
+        // Step 1 validations
         val nameTrimmed = state.name.trim()
+        var nameErr: String? = null
         if (nameTrimmed.isBlank()) {
-            _formState.value = _formState.value.copy(nameError = "Event space name is required")
-            hasError = true
+            nameErr = "Event space name is required"
+            if (firstErrorStep == null) firstErrorStep = 0
         }
 
-        // 2. Validate capacity
         val capInt = state.capacity.toIntOrNull()
+        var capErr: String? = null
         if (capInt == null || capInt <= 0) {
-            _formState.value = _formState.value.copy(capacityError = "Please enter a valid positive capacity")
-            hasError = true
+            capErr = "Please enter a valid positive capacity"
+            if (firstErrorStep == null) firstErrorStep = 0
         }
 
-        // 3. Validate slot duration (max 1440 min or 24 hrs)
+        // Step 2 validations
         val slotAmount = state.slotDurationAmount.toIntOrNull()
+        var slotErr: String? = null
         if (slotAmount == null || slotAmount <= 0) {
-            _formState.value = _formState.value.copy(slotDurationError = "Enter a valid positive duration")
-            hasError = true
+            slotErr = "Enter a valid positive duration"
+            if (firstErrorStep == null) firstErrorStep = 1
         } else if (state.slotDurationUnit == "MINUTES" && slotAmount > 1440) {
-            _formState.value = _formState.value.copy(slotDurationError = "Minutes cannot exceed 1,440 (24 hours)")
-            hasError = true
+            slotErr = "Minutes cannot exceed 1,440 (24 hours)"
+            if (firstErrorStep == null) firstErrorStep = 1
         } else if (state.slotDurationUnit == "HOURS" && slotAmount > 24) {
-            _formState.value = _formState.value.copy(slotDurationError = "Hours cannot exceed 24")
-            hasError = true
+            slotErr = "Hours cannot exceed 24"
+            if (firstErrorStep == null) firstErrorStep = 1
         }
 
-        // 4. Validate starting price
         val startingPrice = state.startingPricePerSlot.toDoubleOrNull()
+        var priceErr: String? = null
         if (startingPrice == null || startingPrice < 0) {
-            _formState.value = _formState.value.copy(priceError = "Enter a valid non-negative starting price")
-            hasError = true
+            priceErr = "Enter a valid non-negative starting price"
+            if (firstErrorStep == null) firstErrorStep = 1
         }
 
-        // 5. Validate min acceptable bid if bidding enabled
+        // Step 3 validations
         var minBidDouble: Double? = null
+        var minBidErr: String? = null
         if (state.isBiddingEnabled && state.minAcceptableBidPerSlot.isNotBlank()) {
             minBidDouble = state.minAcceptableBidPerSlot.toDoubleOrNull()
             if (minBidDouble == null || minBidDouble < 0) {
-                _formState.value = _formState.value.copy(minBidError = "Enter a valid non-negative minimum bid")
-                hasError = true
+                minBidErr = "Enter a valid non-negative minimum bid"
+                if (firstErrorStep == null) firstErrorStep = 2
             } else if (startingPrice != null && minBidDouble > startingPrice) {
-                _formState.value = _formState.value.copy(minBidError = "Minimum acceptable bid should not exceed starting price")
-                hasError = true
+                minBidErr = "Minimum acceptable bid should not exceed starting price"
+                if (firstErrorStep == null) firstErrorStep = 2
             }
         }
 
-        if (hasError) return false
+        if (firstErrorStep != null) {
+            _formState.value = state.copy(
+                currentStep = firstErrorStep,
+                nameError = nameErr,
+                capacityError = capErr,
+                slotDurationError = slotErr,
+                priceError = priceErr,
+                minBidError = minBidErr
+            )
+            return false
+        }
 
-        // Serialize operating windows
         val windowsJson = JSONArray().apply {
             state.operatingWindows.forEach { w ->
                 put(JSONObject().apply {
@@ -351,9 +553,11 @@ class EventSpaceViewModel(
         }.toString()
 
         val datesJson = JSONArray(state.unavailableDates).toString()
-        val specsMap = state.customSpecs
+        val imagesJson = JSONArray(state.imageUris).toString()
+        val specsMap = linkedMapOf<String, String>()
+        state.customSpecs
             .filter { it.first.isNotBlank() }
-            .associate { it.first.trim() to it.second.trim() }
+            .forEach { specsMap[it.first.trim()] = it.second.trim() }
 
         val entity = EventSpaceEntity(
             id = state.id,
@@ -372,12 +576,21 @@ class EventSpaceViewModel(
             unavailableDatesJson = datesJson,
             isBiddingEnabled = state.isBiddingEnabled,
             minAcceptableBidPerSlot = minBidDouble,
-            isPlatformPaymentsEnabled = state.isPlatformPaymentsEnabled,
-            refundCutoffDays = state.refundCutoffDays.toIntOrNull() ?: 7,
-            paymentGateTimerMinutes = state.paymentGateTimerMinutes.toIntOrNull() ?: 30,
+            isPlatformPaymentsEnabled = false,
             additionalInfo = state.additionalInfo.trim(),
-            coverImageUri = state.coverImageUri,
-            isDisabled = state.isDisabled
+            coverImageUri = state.imageUris.firstOrNull(),
+            imageUrisJson = imagesJson,
+            isDisabled = state.isDisabled,
+            customQuestionsJson = AddOnJsonCodec.serializeQuestions(state.customQuestions),
+            additionalSpacesEnabled = state.additionalSpacesEnabled,
+            linkedAdditionalSpaceIdsJson = AddOnJsonCodec.serializeLongList(
+                if (state.additionalSpacesEnabled) {
+                    state.linkedAdditionalSpaceIds.filter { it != state.id }
+                } else {
+                    emptyList()
+                }
+            ),
+            facilitiesEnabled = state.facilitiesEnabled
         )
 
         _formState.value = _formState.value.copy(isSaving = true)
@@ -388,9 +601,18 @@ class EventSpaceViewModel(
                 _selectedSpace.value = entity
             } else {
                 val newId = repository.insertSpace(entity)
+                // Persist any Facilities & Services configured during initial space creation
+                state.draftFacilities.forEach { draft ->
+                    catalogueRepository.insertItem(
+                        draft.copy(id = 0L, spaceId = newId)
+                    )
+                }
                 _selectedSpace.value = entity.copy(id = newId)
             }
-            _formState.value = _formState.value.copy(isSaving = false)
+            _formState.value = _formState.value.copy(
+                isSaving = false,
+                initialSnapshot = _formState.value.toSnapshot()
+            )
             onSuccess(_selectedSpace.value ?: entity)
         }
 
