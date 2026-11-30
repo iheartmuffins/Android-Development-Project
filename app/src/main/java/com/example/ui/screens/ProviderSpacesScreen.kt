@@ -97,9 +97,18 @@ fun ProviderSpacesScreen(
     onSwitchToCustomerMode: () -> Unit,
     embeddedInShell: Boolean = false,
     externalSnackbarHostState: SnackbarHostState? = null,
+    allowedSpaceIds: Set<Long>? = null,
+    canCreateSpace: Boolean = true,
+    canEditSpace: Boolean = true,
+    canDisableSpace: Boolean = true,
+    canViewSchedule: Boolean = true,
+    onSpaceDisabledChanged: ((EventSpaceEntity, Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.listUiState.collectAsStateWithLifecycle()
+    val visibleSpaces = remember(uiState.spaces, allowedSpaceIds) {
+        if (allowedSpaceIds == null) uiState.spaces else uiState.spaces.filter { it.id in allowedSpaceIds }
+    }
     val snackbarHostState = externalSnackbarHostState ?: remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -113,8 +122,9 @@ fun ProviderSpacesScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-            } else if (uiState.spaces.isEmpty()) {
+            } else if (visibleSpaces.isEmpty()) {
                 EmptySpacesState(
+                    canCreateSpace = canCreateSpace,
                     onCreateSpace = {
                         viewModel.initFormForCreate()
                         onCreateSpace()
@@ -129,17 +139,21 @@ fun ProviderSpacesScreen(
                     contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp)
                 ) {
                     items(
-                        items = uiState.spaces,
+                        items = visibleSpaces,
                         key = { it.id }
                     ) { space ->
                         EventSpaceCard(
                             space = space,
+                            canEditSpace = canEditSpace,
+                            canDisableSpace = canDisableSpace,
+                            canViewSchedule = canViewSchedule,
                             onViewClick = { onSelectSpace(space) },
                             onEditClick = { onEditSpace(space) },
                             onScheduleClick = { onScheduleSpace(space) },
                             onToggleActive = { isActiveNow ->
                                 val disabledNow = !isActiveNow
                                 viewModel.setSpaceDisabled(space.id, disabledNow)
+                                onSpaceDisabledChanged?.invoke(space, disabledNow)
                                 scope.launch {
                                     snackbarHostState.currentSnackbarData?.dismiss()
                                     val msg = if (disabledNow) {
@@ -154,6 +168,7 @@ fun ProviderSpacesScreen(
                                     )
                                     if (result == SnackbarResult.ActionPerformed) {
                                         viewModel.setSpaceDisabled(space.id, !disabledNow)
+                                        onSpaceDisabledChanged?.invoke(space, !disabledNow)
                                     }
                                 }
                             }
@@ -185,15 +200,17 @@ fun ProviderSpacesScreen(
                 )
             },
             floatingActionButton = {
-                com.example.ui.components.CompositeAddFab(
-                    entityIcon = Icons.Default.Domain,
-                    contentDescription = "Create Event Space",
-                    onClick = {
-                        viewModel.initFormForCreate()
-                        onCreateSpace()
-                    },
-                    testTag = "create_space_fab"
-                )
+                if (canCreateSpace) {
+                    com.example.ui.components.CompositeAddFab(
+                        entityIcon = Icons.Default.Domain,
+                        contentDescription = "Create Event Space",
+                        onClick = {
+                            viewModel.initFormForCreate()
+                            onCreateSpace()
+                        },
+                        testTag = "create_space_fab"
+                    )
+                }
             }
         ) { innerPadding ->
             bodyContent(Modifier.padding(innerPadding))
@@ -205,6 +222,9 @@ fun ProviderSpacesScreen(
 @Composable
 fun EventSpaceCard(
     space: EventSpaceEntity,
+    canEditSpace: Boolean = true,
+    canDisableSpace: Boolean = true,
+    canViewSchedule: Boolean = true,
     onViewClick: () -> Unit,
     onEditClick: () -> Unit,
     onScheduleClick: () -> Unit,
@@ -286,20 +306,22 @@ fun EventSpaceCard(
                         fontWeight = FontWeight.SemiBold,
                         color = if (isActive) StatusActive else StatusDisabled
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Switch(
-                        checked = isActive,
-                        onCheckedChange = onToggleActive,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = StatusActive,
-                            checkedTrackColor = StatusActiveContainer
-                        ),
-                        modifier = Modifier
-                            .testTag("toggle_active_switch_${space.id}")
-                            .semantics {
-                                contentDescription = "Toggle ${space.name} active status"
-                            }
-                    )
+                    if (canDisableSpace) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Switch(
+                            checked = isActive,
+                            onCheckedChange = onToggleActive,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = StatusActive,
+                                checkedTrackColor = StatusActiveContainer
+                            ),
+                            modifier = Modifier
+                                .testTag("toggle_active_switch_${space.id}")
+                                .semantics {
+                                    contentDescription = "Toggle ${space.name} active status"
+                                }
+                        )
+                    }
                 }
             }
 
@@ -319,65 +341,50 @@ fun EventSpaceCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Dedicated Status & Mode Badge Row (separated from title so tags never overlap text)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                StatusBadgePill(
-                    label = if (isActive) {
-                        stringResource(R.string.badge_active)
-                    } else {
-                        stringResource(R.string.badge_disabled)
-                    },
-                    containerColor = if (isActive) StatusActiveContainer else StatusDisabledContainer,
-                    contentColor = if (isActive) StatusActive else StatusDisabled
-                )
-                if (space.isBiddingEnabled) {
-                    StatusBadgePill(
-                        label = stringResource(R.string.badge_bidding_open),
-                        containerColor = StatusNegotiationContainer,
-                        contentColor = StatusNegotiation
-                    )
-                } else {
-                    StatusBadgePill(
-                        label = stringResource(R.string.badge_fixed_rate),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            // 3. Strictly 1 Single Row of 3 Crucial Pills: Space Type | Capacity | Price per Slot
+            val unitLabel = if (space.slotDurationUnit == "HOURS") "hr" else "m"
+            val formattedPrice = if (space.startingPricePerSlot % 1.0 == 0.0) {
+                space.startingPricePerSlot.toInt().toString()
+            } else {
+                String.format(java.util.Locale.US, "%.2f", space.startingPricePerSlot)
             }
+            val pricingModeText = if (space.isBiddingEnabled) {
+                stringResource(R.string.badge_bidding_open)
+            } else {
+                stringResource(R.string.badge_fixed_rate)
+            }
+            val attrKeys = space.customSpecifications.keys.map { it.trim() }.filter { it.isNotEmpty() }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 4. Key Specs & Pricing Badges
-            FlowRow(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { alpha = dimmedAlpha },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .graphicsLayer { alpha = dimmedAlpha }
+                    .testTag("owner_space_crucial_pills_${space.id}"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.Domain,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = space.spaceType,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -387,82 +394,128 @@ fun EventSpaceCard(
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.People,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Cap: ${space.capacity}",
+                            text = "Up to ${space.capacity}",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    val unitLabel = if (space.slotDurationUnit == "HOURS") "hr" else "m"
                     Text(
-                        text = "${space.currency} ${space.startingPricePerSlot} / ${space.slotDurationAmount}$unitLabel",
+                        text = "${space.currency} $formattedPrice/${space.slotDurationAmount}$unitLabel",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
             }
 
-            // Suitable-use tags
-            if (space.tags.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = dimmedAlpha },
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 4. Secondary Venue Information in clean (x: y) text format
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = dimmedAlpha },
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    space.tags.take(4).forEach { tag ->
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                        ) {
-                            Text(
-                                text = tag,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                    Text(
+                        text = "Pricing: ",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = pricingModeText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (space.isBiddingEnabled) {
+                            StatusNegotiation
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (space.tags.isNotEmpty()) {
+                    val eventsText = space.tags.take(4).joinToString(", ") +
+                        if (space.tags.size > 4) " +${space.tags.size - 4} more" else ""
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Events: ",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = eventsText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    if (space.tags.size > 4) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                        ) {
-                            Text(
-                                text = "+${space.tags.size - 4}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                }
+                if (attrKeys.isNotEmpty()) {
+                    val specsText = attrKeys.take(3).joinToString(", ") +
+                        if (attrKeys.size > 3) " +${attrKeys.size - 3} more" else ""
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Specs: ",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = specsText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 4. Action Row: 1/3-width buttons -> Words ONLY (per Button Labelling Uniformity Rule)
+            // 4. Action Row: hide unauthorized buttons cleanly
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -485,41 +538,45 @@ fun EventSpaceCard(
                     )
                 }
 
-                OutlinedButton(
-                    onClick = onScheduleClick,
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("schedule_space_btn_${space.id}")
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_schedule),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                if (canViewSchedule) {
+                    OutlinedButton(
+                        onClick = onScheduleClick,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("schedule_space_btn_${space.id}")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_schedule),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
 
-                Button(
-                    onClick = onEditClick,
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("edit_space_btn_${space.id}"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Text(
-                        text = "Edit",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                if (canEditSpace) {
+                    Button(
+                        onClick = onEditClick,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("edit_space_btn_${space.id}"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Text(
+                            text = "Edit",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -528,6 +585,7 @@ fun EventSpaceCard(
 
 @Composable
 fun EmptySpacesState(
+    canCreateSpace: Boolean = true,
     onCreateSpace: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -546,30 +604,36 @@ fun EmptySpacesState(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "No event spaces created yet",
+            text = if (canCreateSpace) "No event spaces created yet" else "No assigned event spaces",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Create your first rentable space to configure cover photo, operating availability, and pricing.",
+            text = if (canCreateSpace) {
+                "Create your first rentable space to configure cover photo, operating availability, and pricing."
+            } else {
+                "Your venue owner has not assigned any event spaces to your account yet."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(24.dp))
-        // Full-width button -> Icon + descriptive words
-        Button(
-            onClick = onCreateSpace,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("empty_create_space_btn")
-        ) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Create Event Space")
+        if (canCreateSpace) {
+            Spacer(modifier = Modifier.height(24.dp))
+            // Full-width button -> Icon + descriptive words
+            Button(
+                onClick = onCreateSpace,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("empty_create_space_btn")
+            ) {
+                Icon(imageVector = Icons.Default.Add, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Create Event Space")
+            }
         }
     }
 }

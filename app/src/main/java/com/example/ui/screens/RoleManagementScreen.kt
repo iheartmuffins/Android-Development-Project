@@ -25,7 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
@@ -66,10 +68,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +114,14 @@ fun RoleManagementScreen(
     ownerProfile: UserProfileEntity? = null,
     embeddedInShell: Boolean = false,
     externalSnackbarHostState: SnackbarHostState? = null,
+    canViewRoles: Boolean = true,
+    canCreateRole: Boolean = true,
+    canEditRole: Boolean = true,
+    canDeleteRole: Boolean = true,
+    canViewPeople: Boolean = true,
+    canCreatePerson: Boolean = true,
+    canEditPerson: Boolean = true,
+    canDeletePerson: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -125,25 +137,33 @@ fun RoleManagementScreen(
         }
     }
 
+    val effectiveTab = when {
+        canViewRoles && canViewPeople -> uiState.selectedTab
+        canViewRoles -> 0
+        else -> 1
+    }
+
     val bodyContent: @Composable (Modifier) -> Unit = { contentModifier ->
         Column(
             modifier = contentModifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            PrimaryTabRow(selectedTabIndex = uiState.selectedTab) {
-                Tab(
-                    selected = uiState.selectedTab == 0,
-                    onClick = { viewModel.selectTab(0) },
-                    text = { Text("Roles (${uiState.roles.size})") },
-                    modifier = Modifier.testTag("role_management_tab_roles")
-                )
-                Tab(
-                    selected = uiState.selectedTab == 1,
-                    onClick = { viewModel.selectTab(1) },
-                    text = { Text("People (${uiState.members.size + 1})") },
-                    modifier = Modifier.testTag("role_management_tab_people")
-                )
+            if (canViewRoles && canViewPeople) {
+                PrimaryTabRow(selectedTabIndex = effectiveTab) {
+                    Tab(
+                        selected = effectiveTab == 0,
+                        onClick = { viewModel.selectTab(0) },
+                        text = { Text("Roles (${uiState.roles.size})") },
+                        modifier = Modifier.testTag("role_management_tab_roles")
+                    )
+                    Tab(
+                        selected = effectiveTab == 1,
+                        onClick = { viewModel.selectTab(1) },
+                        text = { Text("People (${uiState.members.size + 1})") },
+                        modifier = Modifier.testTag("role_management_tab_people")
+                    )
+                }
             }
 
             if (uiState.actionError != null) {
@@ -164,13 +184,15 @@ fun RoleManagementScreen(
                 }
             }
 
-            if (uiState.selectedTab == 0) {
+            if (effectiveTab == 0 && canViewRoles) {
                 RolesTabContent(
                     allRolesCount = uiState.roles.size,
                     roles = uiState.filteredRoles,
                     searchQuery = uiState.roleSearchQuery,
                     onSearchQueryChange = viewModel::onRoleSearchQueryChange,
                     embeddedInShell = embeddedInShell,
+                    canEditRole = canEditRole,
+                    canDeleteRole = canDeleteRole,
                     onViewRole = onViewRole,
                     onToggleRoleActive = { role, activeNow ->
                         viewModel.setRoleActive(role, activeNow)
@@ -199,7 +221,7 @@ fun RoleManagementScreen(
                         pendingDeleteRole = role
                     }
                 )
-            } else {
+            } else if (canViewPeople) {
                 PeopleTabContent(
                     allMembersCount = uiState.members.size,
                     members = uiState.filteredMembers,
@@ -208,6 +230,8 @@ fun RoleManagementScreen(
                     searchQuery = uiState.peopleSearchQuery,
                     onSearchQueryChange = viewModel::onPeopleSearchQueryChange,
                     embeddedInShell = embeddedInShell,
+                    canEditPerson = canEditPerson,
+                    canDeletePerson = canDeletePerson,
                     onViewPerson = onViewPerson,
                     onToggleMemberActive = { member, activeNow ->
                         viewModel.setMemberActive(member, activeNow)
@@ -234,6 +258,9 @@ fun RoleManagementScreen(
                     },
                     onRequestDeleteMember = { member ->
                         pendingDeleteMember = member
+                    },
+                    onOwnerIdCopied = { msg ->
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
                     }
                 )
             }
@@ -255,7 +282,7 @@ fun RoleManagementScreen(
             modifier = modifier.testTag("role_management_screen"),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             floatingActionButton = {
-                if (uiState.selectedTab == 0) {
+                if (effectiveTab == 0 && canCreateRole) {
                     com.example.ui.components.CompositeAddFab(
                         entityIcon = Icons.Default.AdminPanelSettings,
                         contentDescription = "Create Reusable Role",
@@ -265,7 +292,7 @@ fun RoleManagementScreen(
                         },
                         testTag = "create_role_fab"
                     )
-                } else {
+                } else if (effectiveTab == 1 && canCreatePerson) {
                     com.example.ui.components.CompositeAddFab(
                         entityIcon = Icons.Default.Person,
                         contentDescription = "Add Team Member",
@@ -465,6 +492,8 @@ private fun RolesTabContent(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     embeddedInShell: Boolean,
+    canEditRole: Boolean = true,
+    canDeleteRole: Boolean = true,
     onViewRole: (TeamRoleEntity) -> Unit,
     onToggleRoleActive: (TeamRoleEntity, Boolean) -> Unit,
     onEditRole: (TeamRoleEntity) -> Unit,
@@ -594,23 +623,25 @@ private fun RolesTabContent(
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                if (canEditRole) {
+                                    Spacer(modifier = Modifier.width(8.dp))
 
-                                Switch(
-                                    checked = isActive,
-                                    onCheckedChange = { checked ->
-                                        onToggleRoleActive(item.role, checked)
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = StatusActive,
-                                        checkedTrackColor = StatusActiveContainer
-                                    ),
-                                    modifier = Modifier
-                                        .testTag("role_active_switch_${item.role.id}")
-                                        .semantics {
-                                            contentDescription = "Toggle ${item.role.name} active status"
-                                        }
-                                )
+                                    Switch(
+                                        checked = isActive,
+                                        onCheckedChange = { checked ->
+                                            onToggleRoleActive(item.role, checked)
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = StatusActive,
+                                            checkedTrackColor = StatusActiveContainer
+                                        ),
+                                        modifier = Modifier
+                                            .testTag("role_active_switch_${item.role.id}")
+                                            .semantics {
+                                                contentDescription = "Toggle ${item.role.name} active status"
+                                            }
+                                    )
+                                }
                             }
 
                             // Strictly 3 tags only: Basic/Advanced, People Assigned count, Permissions count
@@ -653,29 +684,33 @@ private fun RolesTabContent(
                                 ) {
                                     Text("View", maxLines = 1)
                                 }
-                                OutlinedButton(
-                                    onClick = { onEditRole(item.role) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("edit_role_btn_${item.role.id}")
-                                ) {
-                                    Text("Edit", maxLines = 1)
+                                if (canEditRole) {
+                                    OutlinedButton(
+                                        onClick = { onEditRole(item.role) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("edit_role_btn_${item.role.id}")
+                                    ) {
+                                        Text("Edit", maxLines = 1)
+                                    }
                                 }
-                                OutlinedButton(
-                                    onClick = { onRequestDeleteRole(item.role) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("delete_role_btn_${item.role.id}")
-                                ) {
-                                    Text("Delete", maxLines = 1)
+                                if (canDeleteRole) {
+                                    OutlinedButton(
+                                        onClick = { onRequestDeleteRole(item.role) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error
+                                        ),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("delete_role_btn_${item.role.id}")
+                                    ) {
+                                        Text("Delete", maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -698,12 +733,16 @@ private fun PeopleTabContent(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     embeddedInShell: Boolean,
+    canEditPerson: Boolean = true,
+    canDeletePerson: Boolean = true,
     onViewPerson: (TeamMemberEntity) -> Unit,
     onToggleMemberActive: (TeamMemberEntity, Boolean) -> Unit,
     onEditPerson: (TeamMemberEntity) -> Unit,
-    onRequestDeleteMember: (TeamMemberEntity) -> Unit
+    onRequestDeleteMember: (TeamMemberEntity) -> Unit,
+    onOwnerIdCopied: (String) -> Unit
 ) {
     val spacesById = remember(spaces) { spaces.associateBy { it.id } }
+    val clipboardManager = LocalClipboardManager.current
     val trimmedQuery = searchQuery.trim()
     val ownerDisplayTitle = if (!ownerProfile?.displayName.isNullOrBlank()) {
         "${ownerProfile!!.displayName} (Account Owner)"
@@ -711,10 +750,13 @@ private fun PeopleTabContent(
         "Account Owner (You)"
     }
     val ownerEmail = ownerProfile?.privateEmail.orEmpty()
+    val resolvedOwnerCode = ownerProfile?.ownerCode?.ifBlank { UserProfileEntity.DEMO_OWNER_CODE }
+        ?: UserProfileEntity.DEMO_OWNER_CODE
     val showAccountOwnerCard = trimmedQuery.isEmpty() ||
         "Account Owner".contains(trimmedQuery, ignoreCase = true) ||
         ownerDisplayTitle.contains(trimmedQuery, ignoreCase = true) ||
-        ownerEmail.contains(trimmedQuery, ignoreCase = true)
+        ownerEmail.contains(trimmedQuery, ignoreCase = true) ||
+        resolvedOwnerCode.contains(trimmedQuery, ignoreCase = true)
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScopedSectionSearchBar(
@@ -734,7 +776,7 @@ private fun PeopleTabContent(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (showAccountOwnerCard) {
-                // Protected Account Owner card (cannot be removed)
+                // Protected Account Owner card (cannot be removed) + Owner ID copy row
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -745,35 +787,94 @@ private fun PeopleTabContent(
                             .fillMaxWidth()
                             .testTag("account_owner_protected_card")
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = ownerDisplayTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp)
                                 )
-                                if (ownerEmail.isNotBlank()) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = ownerEmail,
+                                        text = ownerDisplayTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (ownerEmail.isNotBlank()) {
+                                        Text(
+                                            text = ownerEmail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Text(
+                                        text = "Full Administrative Authority • All Event Spaces • Protected (cannot be removed)",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
-                                    text = "Full Administrative Authority • All Event Spaces • Protected (cannot be removed)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Badge,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "Owner ID: $resolvedOwnerCode",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Share this ID with team members for sign-in",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(resolvedOwnerCode))
+                                            onOwnerIdCopied("Copied Owner ID: $resolvedOwnerCode")
+                                        },
+                                        modifier = Modifier.testTag("roles_people_copy_owner_id_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy Owner ID",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -912,23 +1013,25 @@ private fun PeopleTabContent(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                if (canEditPerson) {
+                                    Spacer(modifier = Modifier.width(8.dp))
 
-                                Switch(
-                                    checked = isAccountActive,
-                                    onCheckedChange = { checked ->
-                                        onToggleMemberActive(member, checked)
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = StatusActive,
-                                        checkedTrackColor = StatusActiveContainer
-                                    ),
-                                    modifier = Modifier
-                                        .testTag("member_active_switch_${member.id}")
-                                        .semantics {
-                                            contentDescription = "Toggle ${member.fullName} account status"
-                                        }
-                                )
+                                    Switch(
+                                        checked = isAccountActive,
+                                        onCheckedChange = { checked ->
+                                            onToggleMemberActive(member, checked)
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = StatusActive,
+                                            checkedTrackColor = StatusActiveContainer
+                                        ),
+                                        modifier = Modifier
+                                            .testTag("member_active_switch_${member.id}")
+                                            .semantics {
+                                                contentDescription = "Toggle ${member.fullName} account status"
+                                            }
+                                    )
+                                }
                             }
 
                             FlowRow(
@@ -957,7 +1060,7 @@ private fun PeopleTabContent(
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                            // 1/3-width buttons -> Text words only (Tier 2 uniformity rule)
+                            // Action buttons: remove unauthorized Edit/Delete controls cleanly
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -972,29 +1075,33 @@ private fun PeopleTabContent(
                                 ) {
                                     Text("View", maxLines = 1)
                                 }
-                                OutlinedButton(
-                                    onClick = { onEditPerson(member) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("edit_member_btn_${member.id}")
-                                ) {
-                                    Text("Edit", maxLines = 1)
+                                if (canEditPerson) {
+                                    OutlinedButton(
+                                        onClick = { onEditPerson(member) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("edit_member_btn_${member.id}")
+                                    ) {
+                                        Text("Edit", maxLines = 1)
+                                    }
                                 }
-                                OutlinedButton(
-                                    onClick = { onRequestDeleteMember(member) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("delete_member_btn_${member.id}")
-                                ) {
-                                    Text("Delete", maxLines = 1)
+                                if (canDeletePerson) {
+                                    OutlinedButton(
+                                        onClick = { onRequestDeleteMember(member) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error
+                                        ),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("delete_member_btn_${member.id}")
+                                    ) {
+                                        Text("Delete", maxLines = 1)
+                                    }
                                 }
                             }
                         }

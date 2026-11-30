@@ -67,6 +67,10 @@ fun EventSpaceCreateEditScreen(
     onAlterFacility: (CatalogueItemEntity) -> Unit = {},
     onToggleFacilityDisabled: (CatalogueItemEntity, Boolean) -> Unit = { _, _ -> },
     onDeleteFacility: (CatalogueItemEntity) -> Unit = {},
+    canManageQuestions: Boolean = true,
+    canManageAdditionalSpaces: Boolean = true,
+    canManageFacilities: Boolean = true,
+    canManageServices: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.formState.collectAsStateWithLifecycle()
@@ -83,7 +87,12 @@ fun EventSpaceCreateEditScreen(
                 val persisted = uris.mapNotNull { uri ->
                     copyPickedImageToInternalStorage(context, uri)
                 }
-                viewModel.addImageUris(persisted)
+                if (persisted.isNotEmpty()) {
+                    viewModel.addImageUris(persisted)
+                }
+                if (persisted.size < uris.size) {
+                    snackbarHostState.showSnackbar("Some selected photos could not be saved locally.")
+                }
             }
         }
     }
@@ -250,7 +259,8 @@ fun EventSpaceCreateEditScreen(
                                 multiPhotoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
-                            }
+                            },
+                            canManageQuestions = canManageQuestions
                         )
                         1 -> EventSpaceStep2Sections(
                             state = state,
@@ -267,6 +277,9 @@ fun EventSpaceCreateEditScreen(
                                 viewModel = viewModel,
                                 allSpaces = listState.spaces,
                                 spaceFacilities = currentFacilities,
+                                canManageAdditionalSpaces = canManageAdditionalSpaces,
+                                canManageFacilities = canManageFacilities,
+                                canManageServices = canManageServices,
                                 onToggleFacilityDisabled = onToggleFacilityDisabled,
                                 onViewFacility = onViewFacility,
                                 onAlterFacility = onAlterFacility,

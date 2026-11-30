@@ -241,7 +241,7 @@ fun PersonCreateEditScreen(
                             value = form.email,
                             onValueChange = viewModel::onPersonEmailChange,
                             label = { Text("Email Address *") },
-                            placeholder = { Text("e.g., jordan@venueops.com") },
+                            placeholder = { Text("e.g., jordan@venuebay.com") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                             modifier = Modifier

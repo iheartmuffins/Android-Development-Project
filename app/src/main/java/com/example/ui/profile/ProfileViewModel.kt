@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.ConfirmedBookingStatus
 import com.example.data.model.EventSpaceEntity
-import com.example.data.model.HostTypeOptions
 import com.example.data.model.ProfileRole
 import com.example.data.model.UserProfileEntity
 import com.example.data.repository.BookingRepository
@@ -30,7 +29,6 @@ data class ProfileOverviewUiState(
 
 data class ProfileEditorSnapshot(
     val displayName: String,
-    val hostType: String,
     val bio: String,
     val city: String,
     val photoUri: String?,
@@ -43,7 +41,6 @@ data class ProfileEditorUiState(
     val profileId: Long = UserProfileEntity.OWNER_PROFILE_ID,
     val memberSinceLabel: String = "2023",
     val displayName: String = "",
-    val hostType: String = HostTypeOptions.INDIVIDUAL,
     val bio: String = "",
     val city: String = "",
     val photoUri: String? = null,
@@ -57,7 +54,6 @@ data class ProfileEditorUiState(
         get() {
             val snap = initialSnapshot ?: return false
             return displayName.trim() != snap.displayName.trim() ||
-                hostType != snap.hostType ||
                 bio.trim() != snap.bio.trim() ||
                 city.trim() != snap.city.trim() ||
                 photoUri != snap.photoUri ||
@@ -68,14 +64,8 @@ data class ProfileEditorUiState(
     companion object {
         fun fromProfile(profile: UserProfileEntity): ProfileEditorUiState {
             val isOwner = profile.profileRole == ProfileRole.OWNER
-            val resolvedHostType = if (isOwner) {
-                profile.hostType.ifBlank { HostTypeOptions.INDIVIDUAL }
-            } else {
-                ""
-            }
             val snapshot = ProfileEditorSnapshot(
                 displayName = profile.displayName,
-                hostType = resolvedHostType,
                 bio = profile.bio,
                 city = profile.city,
                 photoUri = profile.photoUri,
@@ -87,7 +77,6 @@ data class ProfileEditorUiState(
                 profileId = profile.id,
                 memberSinceLabel = profile.memberSinceLabel,
                 displayName = profile.displayName,
-                hostType = resolvedHostType,
                 bio = profile.bio,
                 city = profile.city,
                 photoUri = profile.photoUri,
@@ -105,26 +94,26 @@ fun defaultOwnerProfile(): UserProfileEntity = UserProfileEntity(
     id = UserProfileEntity.OWNER_PROFILE_ID,
     profileRole = ProfileRole.OWNER,
     displayName = "Meridian Hospitality Group",
-    hostType = HostTypeOptions.BUSINESS,
     bio = "Independent San Francisco venue group curating architectural event halls, sunlit lofts, and full-service banquet spaces for weddings, launches, and summits.",
     city = "San Francisco, CA",
     photoUri = null,
     memberSinceLabel = "2023",
-    privateEmail = "maya.lin@venueops.com",
-    privatePhone = "+1 415 890 2311"
+    privateEmail = "maya.lin@venuebay.com",
+    privatePhone = "+1 415 890 2311",
+    ownerCode = UserProfileEntity.DEMO_OWNER_CODE
 )
 
 fun defaultCustomerProfile(): UserProfileEntity = UserProfileEntity(
     id = UserProfileEntity.CUSTOMER_PROFILE_ID,
     profileRole = ProfileRole.CUSTOMER,
     displayName = "Alex Rivera",
-    hostType = "",
     bio = "Event organizer hosting community showcases, corporate workshops, and private celebrations across the Bay Area.",
     city = "San Francisco, CA",
     photoUri = null,
     memberSinceLabel = "2025",
     privateEmail = "alex.rivera@example.com",
-    privatePhone = "+1 415 555 0148"
+    privatePhone = "+1 415 555 0148",
+    ownerCode = ""
 )
 
 class ProfileViewModel(
@@ -176,10 +165,6 @@ class ProfileViewModel(
 
     fun updateDisplayName(value: String) {
         _editorUiState.value = _editorUiState.value.copy(displayName = value, errorMessage = null)
-    }
-
-    fun updateHostType(value: String) {
-        _editorUiState.value = _editorUiState.value.copy(hostType = value, errorMessage = null)
     }
 
     fun updateBio(value: String) {
@@ -242,21 +227,28 @@ class ProfileViewModel(
         } else {
             overviewUiState.value.isVenueManagementEnabled
         }
+        val preservedPasswordHash = if (state.isOwnerProfile) {
+            overviewUiState.value.ownerProfile.passwordHash
+        } else {
+            overviewUiState.value.customerProfile.passwordHash
+        }
+        val preservedOwnerCode = if (state.isOwnerProfile) {
+            overviewUiState.value.ownerProfile.ownerCode.ifBlank { UserProfileEntity.DEMO_OWNER_CODE }
+        } else {
+            ""
+        }
         val updatedEntity = UserProfileEntity(
             id = state.profileId,
             profileRole = if (state.isOwnerProfile) ProfileRole.OWNER else ProfileRole.CUSTOMER,
             displayName = trimmedName,
-            hostType = if (state.isOwnerProfile) {
-                state.hostType.ifBlank { HostTypeOptions.INDIVIDUAL }
-            } else {
-                ""
-            },
             bio = state.bio.trim(),
             city = state.city.trim(),
             photoUri = state.photoUri,
             memberSinceLabel = state.memberSinceLabel.ifBlank { "2025" },
             privateEmail = trimmedEmail,
             privatePhone = trimmedPhone,
+            ownerCode = preservedOwnerCode,
+            passwordHash = preservedPasswordHash,
             isVenueManagementEnabled = preservedVenueMgmtFlag,
             updatedAt = System.currentTimeMillis()
         )

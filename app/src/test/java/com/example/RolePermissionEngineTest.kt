@@ -238,4 +238,226 @@ class RolePermissionEngineTest {
         )
         assertNull(validCustomRole)
     }
+
+    @Test
+    fun `activity filter engine scopes role vs member history and filters by date range, scope, category, and permission`() {
+        val zone = java.time.ZoneOffset.UTC
+        fun utcMillis(isoDate: String, hour: Int): Long =
+            java.time.LocalDate.parse(isoDate).atTime(hour, 0).toInstant(zone).toEpochMilli()
+
+        val logRoleCreate = com.example.data.model.TeamActivityLogEntity(
+            id = 1L,
+            actorMemberId = null,
+            actorName = "Account Owner",
+            roleId = 10L,
+            roleNameSnapshot = "Bid Specialist",
+            activityScope = com.example.data.model.TeamActivityScope.ROLE_ADMIN,
+            category = com.example.data.model.TeamActivityCategory.ROLE_MANAGEMENT,
+            permissionKey = RolePermissionEngine.RM_ROLES_CREATE,
+            permissionLabel = "Roles: Create role",
+            actionTitle = "Created Role",
+            actionDetails = "Created Bid Specialist",
+            targetName = "Bid Specialist",
+            timestamp = utcMillis("2026-11-20", 10)
+        )
+        val logMemberBid = com.example.data.model.TeamActivityLogEntity(
+            id = 2L,
+            actorMemberId = 100L,
+            actorName = "Devon Brooks",
+            roleId = 10L,
+            roleNameSnapshot = "Bid Specialist",
+            activityScope = com.example.data.model.TeamActivityScope.MEMBER_ACTION,
+            category = com.example.data.model.TeamActivityCategory.BID_MANAGEMENT,
+            permissionKey = RolePermissionEngine.BM_MANAGE,
+            permissionLabel = "Manage Bids",
+            actionTitle = "Sent Counter-Proposal",
+            actionDetails = "Updated offer on Indie Pop-Up",
+            targetName = "Indie Pop-Up",
+            timestamp = utcMillis("2026-11-25", 14)
+        )
+        val logOtherMember = com.example.data.model.TeamActivityLogEntity(
+            id = 3L,
+            actorMemberId = 200L,
+            actorName = "Maya Lin",
+            roleId = 20L,
+            roleNameSnapshot = "Ops Manager",
+            activityScope = com.example.data.model.TeamActivityScope.MEMBER_ACTION,
+            category = com.example.data.model.TeamActivityCategory.DATE_MANAGEMENT,
+            permissionKey = RolePermissionEngine.DM_MANAGE_SLOTS,
+            permissionLabel = "Manage individual time slots",
+            actionTitle = "Toggled Slot",
+            actionDetails = "Closed 18:00 slot",
+            targetName = "Ballroom",
+            timestamp = utcMillis("2026-11-27", 9)
+        )
+        val allLogs = listOf(logRoleCreate, logMemberBid, logOtherMember)
+
+        // Person History only returns actions performed by that member
+        val devonLogs = com.example.data.roles.RoleActivityFilterEngine.logsForMember(allLogs, 100L)
+        assertEquals(listOf(2L), devonLogs.map { it.id })
+
+        // Role History returns BOTH role-admin events for that role AND actions by members assigned to that role
+        val bidRoleLogs = com.example.data.roles.RoleActivityFilterEngine.logsForRole(
+            allLogs = allLogs,
+            roleId = 10L,
+            assignedMemberIds = setOf(100L)
+        )
+        assertEquals(listOf(2L, 1L), bidRoleLogs.map { it.id })
+
+        // Date Range filter (inclusive)
+        val dateFiltered = com.example.data.roles.RoleActivityFilterEngine.filterLogs(
+            logs = bidRoleLogs,
+            filter = com.example.data.roles.TeamActivityFilterState(
+                fromDateIso = "2026-11-24",
+                toDateIso = "2026-11-26"
+            ),
+            zoneId = zone
+        )
+        assertEquals(listOf(2L), dateFiltered.map { it.id })
+
+        // Permission filter across static collapsible sections
+        val permissionFiltered = com.example.data.roles.RoleActivityFilterEngine.filterLogs(
+            logs = bidRoleLogs,
+            filter = com.example.data.roles.TeamActivityFilterState(
+                selectedPermissionKeys = setOf(RolePermissionEngine.RM_ROLES_CREATE)
+            ),
+            zoneId = zone
+        )
+        assertEquals(listOf(1L), permissionFiltered.map { it.id })
+
+        // Actor-name-only search matches actor name and does NOT match target venue or details
+        val actorMatched = com.example.data.roles.RoleActivityFilterEngine.filterLogs(
+            logs = allLogs,
+            filter = com.example.data.roles.TeamActivityFilterState(
+                actorSearchQuery = "Maya"
+            ),
+            zoneId = zone
+        )
+        assertEquals(listOf(3L), actorMatched.map { it.id })
+
+        val targetNotMatched = com.example.data.roles.RoleActivityFilterEngine.filterLogs(
+            logs = allLogs,
+            filter = com.example.data.roles.TeamActivityFilterState(
+                actorSearchQuery = "Ballroom"
+            ),
+            zoneId = zone
+        )
+        assertTrue(targetNotMatched.isEmpty())
+
+        // Static section toggle selects and clears all permissions in a section
+        val allFiveSections = com.example.data.roles.RoleActivityFilterEngine.allSections
+        assertEquals(5, allFiveSections.size)
+        val withDateSection = com.example.data.roles.RoleActivityFilterEngine.toggleSectionPermissions(
+            currentSelectedKeys = emptySet(),
+            sectionId = "DATE_MANAGEMENT",
+            selectAll = true
+        )
+        assertTrue(RolePermissionEngine.DM_MANAGE_SLOTS in withDateSection)
+        val dateSectionLogs = com.example.data.roles.RoleActivityFilterEngine.filterLogs(
+            logs = allLogs,
+            filter = com.example.data.roles.TeamActivityFilterState(
+                selectedPermissionKeys = withDateSection
+            ),
+            zoneId = zone
+        )
+        assertEquals(listOf(3L), dateSectionLogs.map { it.id })
+    }
+
+    @Test
+    fun `per-role disable pauses privileges for that role only and name-only search ignores email and role`() {
+        val bidRole = TeamRoleEntity(
+            id = 1L,
+            name = "Bid Specialist",
+            permissionsJson = RolePermissionEngine.serializePermissions(
+                setOf(RolePermissionEngine.BM_VIEW, RolePermissionEngine.BM_MANAGE)
+            ),
+            isActive = true
+        )
+        val opsRole = TeamRoleEntity(
+            id = 2L,
+            name = "Venue Operations",
+            permissionsJson = RolePermissionEngine.serializePermissions(
+                setOf(RolePermissionEngine.ES_VIEW, RolePermissionEngine.ES_EDIT)
+            ),
+            isActive = true
+        )
+        val rolesById = mapOf(1L to bidRole, 2L to opsRole)
+
+        val memberWithPausedBidRole = TeamMemberEntity(
+            id = 5L,
+            fullName = "Devon Brooks",
+            email = "devon.brooks@venuebay.com",
+            roleId = 1L,
+            assignedRoleIdsJson = RolePermissionEngine.serializeRoleIds(setOf(1L, 2L)),
+            disabledRoleIdsJson = RolePermissionEngine.serializeRoleIds(setOf(1L)),
+            status = TeamMemberStatus.ACTIVE
+        )
+
+        assertFalse(RolePermissionEngine.isRoleEnabledForMember(memberWithPausedBidRole, 1L))
+        assertTrue(RolePermissionEngine.isRoleEnabledForMember(memberWithPausedBidRole, 2L))
+        assertEquals(
+            setOf(2L),
+            RolePermissionEngine.effectiveAssignedRoleIds(memberWithPausedBidRole, rolesById)
+        )
+
+        val effectivePerms = RolePermissionEngine.effectivePermissionsForMember(
+            member = memberWithPausedBidRole,
+            rolesById = rolesById
+        )
+        assertFalse(RolePermissionEngine.BM_MANAGE in effectivePerms)
+        assertTrue(RolePermissionEngine.ES_EDIT in effectivePerms)
+
+        // Disabled account revokes all permissions regardless of role enablement
+        val disabledAccount = memberWithPausedBidRole.copy(status = TeamMemberStatus.DISABLED)
+        assertTrue(
+            RolePermissionEngine.effectivePermissionsForMember(disabledAccount, rolesById).isEmpty()
+        )
+
+        // Role Details -> People search matches person name strictly (ignores email domain & role name)
+        assertTrue(RolePermissionEngine.matchesPersonNameOnly(memberWithPausedBidRole, "Devon"))
+        assertFalse(RolePermissionEngine.matchesPersonNameOnly(memberWithPausedBidRole, "venuebay.com"))
+        assertFalse(RolePermissionEngine.matchesPersonNameOnly(memberWithPausedBidRole, "Bid Specialist"))
+    }
+
+    @Test
+    fun `option B scopedSectionsFor hides unused sections and lists only enabled plus historical log permissions`() {
+        val enabledPermissions = setOf(
+            RolePermissionEngine.BM_VIEW,
+            RolePermissionEngine.BM_MANAGE
+        )
+        val roleAdminLog = com.example.data.model.TeamActivityLogEntity(
+            id = 50L,
+            actorMemberId = null,
+            actorName = "Account Owner",
+            roleId = 1L,
+            roleNameSnapshot = "Bid Specialist",
+            activityScope = com.example.data.model.TeamActivityScope.ROLE_ADMIN,
+            category = com.example.data.model.TeamActivityCategory.ROLE_MANAGEMENT,
+            permissionKey = RolePermissionEngine.RM_ROLES_CREATE,
+            permissionLabel = "Roles: Create role",
+            actionTitle = "Created Role",
+            actionDetails = "Created Bid Specialist",
+            targetName = "Bid Specialist",
+            timestamp = 1_700_000_000_000L
+        )
+
+        val scopedSections = com.example.data.roles.RoleActivityFilterEngine.scopedSectionsFor(
+            enabledPermissionKeys = enabledPermissions,
+            logs = listOf(roleAdminLog)
+        )
+
+        // Event Spaces, Date Management, Confirmed Bookings have zero enabled & zero logged permissions -> HIDDEN!
+        assertEquals(listOf("BID_MANAGEMENT", "ROLE_MANAGEMENT"), scopedSections.map { it.id })
+
+        val bidSection = scopedSections.first { it.id == "BID_MANAGEMENT" }
+        assertEquals(
+            listOf(RolePermissionEngine.BM_VIEW, RolePermissionEngine.BM_MANAGE),
+            bidSection.options.map { it.key }
+        )
+        assertTrue(bidSection.options.none { it.isHistoricalOnly })
+
+        val roleSection = scopedSections.first { it.id == "ROLE_MANAGEMENT" }
+        assertEquals(listOf(RolePermissionEngine.RM_ROLES_CREATE), roleSection.options.map { it.key })
+        assertTrue(roleSection.options.first().isHistoricalOnly)
+    }
 }

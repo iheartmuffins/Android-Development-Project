@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Domain
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
@@ -25,25 +30,36 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.model.HostTypeOptions
+import com.example.data.model.SpaceAccessScopeType
+import com.example.data.model.TeamMemberEntity
+import com.example.data.model.UserProfileEntity
+import com.example.data.roles.RolePermissionEngine
 import com.example.ui.components.ProfileAvatar
 import com.example.ui.components.SectionSurfaceCard
 import com.example.ui.components.StatusBadgePill
@@ -52,24 +68,63 @@ import com.example.ui.theme.StatusActive
 import com.example.ui.theme.StatusActiveContainer
 
 /**
- * Combined Profile & Settings tab screen shared by Owner / Seller View and Customer View.
+ * Profile tab screen shared by Owner / Seller View and Customer View.
  * Shows public identity, Venue Management enablement/switching, auto-computed host trust stats (Owner),
- * private contact info, and a reserved Settings section below.
+ * and private contact info.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileTabScreen(
     viewModel: ProfileViewModel,
     isOwnerMode: Boolean,
+    activeTeamMember: TeamMemberEntity? = null,
+    activeTeamRoleNames: String = "",
+    effectivePermissions: Set<String>? = null,
+    themeMode: com.example.data.settings.AppThemeMode = com.example.data.settings.AppThemeMode.SYSTEM,
+    onSelectThemeMode: (com.example.data.settings.AppThemeMode) -> Unit = {},
     onEditProfile: () -> Unit,
     onPreviewPublicProfile: () -> Unit = {},
     onToggleVenueManagement: (Boolean) -> Unit = {},
     onSwitchToVenueManagement: () -> Unit = {},
     onSwitchToCustomerView: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onOwnerIdCopied: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val overview by viewModel.overviewUiState.collectAsStateWithLifecycle()
     val profile = if (isOwnerMode) overview.ownerProfile else overview.customerProfile
     val rolePrefix = if (isOwnerMode) "owner" else "customer"
+    val isTeamMemberView = isOwnerMode && activeTeamMember != null
+    val clipboardManager = LocalClipboardManager.current
+    var showSignOutDialog by remember { mutableStateOf(false) }
+
+    if (showSignOutDialog) {
+        AlertDialog(
+            onDismissRequest = { showSignOutDialog = false },
+            title = { Text("Sign Out?") },
+            text = { Text("You will be returned to the VenueBay login screen.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSignOutDialog = false
+                        onSignOut()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("${rolePrefix}_confirm_sign_out_btn")
+                ) {
+                    Text("Sign Out")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSignOutDialog = false },
+                    modifier = Modifier.testTag("${rolePrefix}_cancel_sign_out_btn")
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = modifier
@@ -79,7 +134,178 @@ fun ProfileTabScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // SECTION 1: Profile Identity & Actions
+        if (isTeamMemberView && activeTeamMember != null) {
+            item {
+                val spaceCount = if (activeTeamMember.scopeType == SpaceAccessScopeType.ALL_SPACES) {
+                    overview.ownerActiveSpaces.size
+                } else {
+                    RolePermissionEngine.parseSpaceIds(activeTeamMember.assignedSpaceIdsJson).size
+                }
+                val permissionBadges = remember(effectivePermissions) {
+                    RolePermissionEngine.summarizeSectionBadges(effectivePermissions.orEmpty())
+                }
+                SectionSurfaceCard(title = "TEAM MEMBER ACCOUNT") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ProfileAvatar(
+                            displayName = activeTeamMember.fullName,
+                            photoUri = null,
+                            size = 64.dp
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = activeTeamMember.fullName,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            StatusBadgePill(
+                                label = activeTeamRoleNames.ifBlank { activeTeamMember.roleNameSnapshot.ifBlank { "Team Member" } },
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Badge,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (activeTeamMember.scopeType == SpaceAccessScopeType.ALL_SPACES) {
+                                        "Scope: All Event Spaces"
+                                    } else {
+                                        "Scope: $spaceCount Assigned ${if (spaceCount == 1) "Space" else "Spaces"}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "ACTIVE PERMISSIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (permissionBadges.isEmpty()) {
+                        Text(
+                            text = "No active permissions assigned. Contact your venue owner.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            permissionBadges.forEach { badge ->
+                                StatusBadgePill(
+                                    label = badge,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Email,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Account Email",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = activeTeamMember.email.ifBlank { "Not set" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    if (activeTeamMember.contactNumber.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Phone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Contact Phone",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = activeTeamMember.contactNumber,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionSurfaceCard(title = "APPEARANCE") {
+                    Text(
+                        text = "Choose how VenueBay appears on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    AppThemeSelectorRow(
+                        selectedMode = themeMode,
+                        onSelectMode = onSelectThemeMode,
+                        testTagPrefix = "team_member_theme"
+                    )
+                }
+            }
+        }
+
+        // SECTION 1: Profile Identity & Actions (hidden for Team Member login)
+        if (!isTeamMemberView) {
         item {
             SectionSurfaceCard(
                 title = if (isOwnerMode) "OWNER PROFILE" else "MY PROFILE"
@@ -111,11 +337,47 @@ fun ProfileTabScreen(
                         )
 
                         if (isOwnerMode) {
-                            StatusBadgePill(
-                                label = profile.hostType.ifBlank { HostTypeOptions.INDIVIDUAL },
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            val resolvedOwnerCode = profile.ownerCode.ifBlank { UserProfileEntity.DEMO_OWNER_CODE }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, top = 2.dp, bottom = 2.dp, end = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Badge,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Owner ID: $resolvedOwnerCode",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(resolvedOwnerCode))
+                                            onOwnerIdCopied("Copied Owner ID: $resolvedOwnerCode")
+                                        },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .testTag("owner_profile_copy_owner_id_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy Owner ID",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         if (profile.city.isNotBlank()) {
@@ -235,10 +497,12 @@ fun ProfileTabScreen(
                 }
             }
         }
+        }
 
-        // SECTION 2: Venue Management Role Toggle & Workspace Switcher
-        item {
-            SectionSurfaceCard(title = "VENUE MANAGEMENT") {
+        // SECTION 2: Venue Management Role Toggle & Workspace Switcher (hidden for Team Member login)
+        if (!isTeamMemberView) {
+            item {
+                SectionSurfaceCard(title = "VENUE MANAGEMENT") {
                 if (!isOwnerMode) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -336,8 +600,10 @@ fun ProfileTabScreen(
                 }
             }
         }
+        }
 
-        // SECTION 3: Private Contact Information (Never exposed publicly)
+        // SECTION 3: Private Contact Information (Never exposed publicly; hidden for Team Member login)
+        if (!isTeamMemberView) {
         item {
             SectionSurfaceCard(title = "PRIVATE CONTACT INFORMATION") {
                 Surface(
@@ -425,37 +691,30 @@ fun ProfileTabScreen(
                 }
             }
         }
+        }
 
-        // SECTION 3: Reserved Settings section (Option A — unpopulated)
+        // SECTION 4: Account Session (Sign Out)
         item {
-            SectionSurfaceCard(title = "SETTINGS") {
-                Row(
+            SectionSurfaceCard(title = "ACCOUNT SESSION") {
+                // Full-width button -> Icon + descriptive words (Tier 3 uniformity rule)
+                OutlinedButton(
+                    onClick = { showSignOutDialog = true },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp)
-                        .testTag("${rolePrefix}_settings_section"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .height(48.dp)
+                        .testTag("${rolePrefix}_sign_out_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Settings,
+                        imageVector = Icons.AutoMirrored.Filled.Logout,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "App Settings",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "Notification and account preferences will appear here.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Sign Out", fontWeight = FontWeight.Bold)
                 }
             }
         }

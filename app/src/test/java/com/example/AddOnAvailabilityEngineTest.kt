@@ -91,7 +91,7 @@ class AddOnAvailabilityEngineTest {
     )
 
     @Test
-    fun linkedSpaceAvailability_blocksPrimaryBookingAndLinkedAddOnConflicts() {
+    fun linkedSpaceAvailability_allowsChosenSlotsAcrossTransactionsAndBlocksDisabledSpaces() {
         val linkedSpace = sampleSpace(id = 2L, name = "VIP Green Room", startingPrice = 60.0, minBid = 45.0)
 
         // 1. Free when no proposals exist
@@ -108,13 +108,13 @@ class AddOnAvailabilityEngineTest {
         assertEquals(120.0, freeStatus.startingPriceSubtotal, 0.01)
         assertEquals(90.0, freeStatus.minRequiredTotal ?: 0.0, 0.01)
 
-        // 2. Blocked by a confirmed primary booking on linkedSpace
-        val primaryBooking = BidProposalWithPeriods(
+        // 2. Freely allows chosen slots even when another transaction has a reservation on linkedSpace
+        val otherBooking = BidProposalWithPeriods(
             proposal = BidProposalEntity(
                 id = 50L,
                 spaceId = 2L,
                 spaceNameSnapshot = "VIP Green Room",
-                status = BidProposalStatus.PAID,
+                status = BidProposalStatus.RESERVED,
                 activityName = "Podcast",
                 activityType = "Media",
                 plannedUseDescription = "Recording",
@@ -137,70 +137,34 @@ class AddOnAvailabilityEngineTest {
                 )
             )
         )
-        val primaryConflict = AddOnAvailabilityEngine.checkLinkedSpaceAvailability(
+        val crossTransactionStatus = AddOnAvailabilityEngine.checkLinkedSpaceAvailability(
             linkedSpace = linkedSpace,
             dateIso = futureDate,
             startTime = "10:00",
             endTime = "12:00",
             dateOverridesForLinkedSpace = emptyMap(),
             slotOverridesForLinkedSpace = emptyMap(),
-            allProposals = listOf(primaryBooking)
+            allProposals = listOf(otherBooking)
         )
-        assertFalse(primaryConflict.isAvailable)
+        assertTrue(crossTransactionStatus.isAvailable)
+        assertEquals(120.0, crossTransactionStatus.startingPriceSubtotal, 0.01)
 
-        // 3. Blocked when booked as a linked add-on on a different primary venue
-        val linkedAttachment = listOf(
-            PeriodAddOnSelection(
-                addOnType = PeriodAddOnType.LINKED_SPACE,
-                targetId = 2L,
-                nameSnapshot = "VIP Green Room",
-                startingPriceSubtotal = 60.0,
-                offerAmount = 60.0
-            )
-        )
-        val otherPrimaryWithLinked = BidProposalWithPeriods(
-            proposal = BidProposalEntity(
-                id = 51L,
-                spaceId = 99L,
-                spaceNameSnapshot = "Main Hall",
-                status = BidProposalStatus.RESERVED,
-                activityName = "Gala",
-                activityType = "Banquet",
-                plannedUseDescription = "Dinner",
-                totalStartingPrice = 160.0,
-                totalOfferAmount = 160.0
-            ),
-            periods = listOf(
-                BidPeriodEntity(
-                    proposalId = 51L,
-                    spaceId = 99L,
-                    blockKey = "b2",
-                    dateIso = futureDate,
-                    startTime = "10:00",
-                    endTime = "11:00",
-                    slotStartTimesJson = BidValidationEngine.serializeSlotStartTimes(listOf("10:00")),
-                    slotCount = 1,
-                    startingPricePerSlot = 100.0,
-                    startingPriceSubtotal = 100.0,
-                    offerAmount = 100.0,
-                    attachedAddOnsJson = AddOnJsonCodec.serializePeriodAddOns(linkedAttachment)
-                )
-            )
-        )
-        val linkedConflict = AddOnAvailabilityEngine.checkLinkedSpaceAvailability(
-            linkedSpace = linkedSpace,
+        // 3. Disabled linked space is still blocked
+        val disabledLinkedSpace = linkedSpace.copy(isDisabled = true)
+        val disabledStatus = AddOnAvailabilityEngine.checkLinkedSpaceAvailability(
+            linkedSpace = disabledLinkedSpace,
             dateIso = futureDate,
             startTime = "10:00",
             endTime = "12:00",
             dateOverridesForLinkedSpace = emptyMap(),
             slotOverridesForLinkedSpace = emptyMap(),
-            allProposals = listOf(otherPrimaryWithLinked)
+            allProposals = emptyList()
         )
-        assertFalse(linkedConflict.isAvailable)
+        assertFalse(disabledStatus.isAvailable)
     }
 
     @Test
-    fun catalogueItemAvailability_calculatesFixedAndTimeRatesAndDetectsConflicts() {
+    fun catalogueItemAvailability_calculatesFixedAndTimeRatesAndBlocksDisabledItems() {
         val fixedKitchen = sampleCatalogueItem(
             id = 10L,
             name = "Prep Kitchen",
@@ -242,54 +206,16 @@ class AddOnAvailabilityEngineTest {
         assertEquals(225.0, avFree.startingPriceSubtotal, 0.01) // 3 hours * 75
         assertEquals(150.0, avFree.minRequiredTotal ?: 0.0, 0.01) // 3 hours * 50
 
-        // Conflict when AV Engineer is already reserved in overlapping window
-        val bookedAv = BidProposalWithPeriods(
-            proposal = BidProposalEntity(
-                id = 60L,
-                spaceId = 1L,
-                spaceNameSnapshot = "Grand Hall",
-                status = BidProposalStatus.PAID,
-                activityName = "Concert",
-                activityType = "Performance",
-                plannedUseDescription = "Live show",
-                totalStartingPrice = 350.0,
-                totalOfferAmount = 350.0
-            ),
-            periods = listOf(
-                BidPeriodEntity(
-                    proposalId = 60L,
-                    spaceId = 1L,
-                    blockKey = "b1",
-                    dateIso = futureDate,
-                    startTime = "11:00",
-                    endTime = "13:00",
-                    slotStartTimesJson = BidValidationEngine.serializeSlotStartTimes(listOf("11:00", "12:00")),
-                    slotCount = 2,
-                    startingPricePerSlot = 100.0,
-                    startingPriceSubtotal = 200.0,
-                    offerAmount = 200.0,
-                    attachedAddOnsJson = AddOnJsonCodec.serializePeriodAddOns(
-                        listOf(
-                            PeriodAddOnSelection(
-                                addOnType = PeriodAddOnType.SERVICE,
-                                targetId = 11L,
-                                nameSnapshot = "AV Engineer",
-                                startingPriceSubtotal = 150.0,
-                                offerAmount = 150.0
-                            )
-                        )
-                    )
-                )
-            )
-        )
-        val avConflict = AddOnAvailabilityEngine.checkCatalogueItemAvailability(
-            item = hourlyAv,
+        // Disabled facility/service is blocked
+        val disabledAv = hourlyAv.copy(isDisabled = true)
+        val avDisabledStatus = AddOnAvailabilityEngine.checkCatalogueItemAvailability(
+            item = disabledAv,
             dateIso = futureDate,
             startTime = "09:00",
             endTime = "12:00",
-            allProposals = listOf(bookedAv)
+            allProposals = emptyList()
         )
-        assertFalse(avConflict.isAvailable)
+        assertFalse(avDisabledStatus.isAvailable)
     }
 
     @Test
@@ -394,9 +320,10 @@ class AddOnAvailabilityEngineTest {
     }
 
     @Test
-    fun negotiationEngine_rechecksAttachedAddOnsWhenPeriodDateOrTimeAlters() {
+    fun negotiationEngine_rechecksAttachedAddOnActiveStatusWhenPeriodDateOrTimeAlters() {
         val primary = sampleSpace(id = 1L, name = "Main Hall", linkedCatalogueIds = listOf(10L))
-        val kitchen = sampleCatalogueItem(id = 10L, name = "Prep Kitchen", startingPrice = 150.0)
+        val activeKitchen = sampleCatalogueItem(id = 10L, name = "Prep Kitchen", startingPrice = 150.0, isDisabled = false)
+        val disabledKitchen = activeKitchen.copy(isDisabled = true)
 
         val proposal = BidProposalEntity(
             id = 100L,
@@ -437,48 +364,7 @@ class AddOnAvailabilityEngineTest {
             )
         )
 
-        // Another confirmed booking holds Prep Kitchen on futureDate2 14:00-15:00
-        val conflictingBooking = BidProposalWithPeriods(
-            proposal = BidProposalEntity(
-                id = 200L,
-                spaceId = 99L,
-                spaceNameSnapshot = "Other Room",
-                status = BidProposalStatus.PAID,
-                activityName = "Catering Prep",
-                activityType = "Dining",
-                plannedUseDescription = "Prep",
-                totalStartingPrice = 250.0,
-                totalOfferAmount = 250.0
-            ),
-            periods = listOf(
-                BidPeriodEntity(
-                    proposalId = 200L,
-                    spaceId = 99L,
-                    blockKey = "other_1",
-                    dateIso = futureDate2,
-                    startTime = "14:00",
-                    endTime = "15:00",
-                    slotStartTimesJson = BidValidationEngine.serializeSlotStartTimes(listOf("14:00")),
-                    slotCount = 1,
-                    startingPricePerSlot = 100.0,
-                    startingPriceSubtotal = 100.0,
-                    offerAmount = 100.0,
-                    attachedAddOnsJson = AddOnJsonCodec.serializePeriodAddOns(
-                        listOf(
-                            PeriodAddOnSelection(
-                                addOnType = PeriodAddOnType.FACILITY,
-                                targetId = 10L,
-                                nameSnapshot = "Prep Kitchen",
-                                startingPriceSubtotal = 150.0,
-                                offerAmount = 150.0
-                            )
-                        )
-                    )
-                )
-            )
-        )
-
-        // Owner tries to move period to futureDate2 14:00-15:00 -> Blocked because attached Prep Kitchen is unavailable!
+        // Owner tries to move period while attached Prep Kitchen is disabled -> Blocked!
         val blockedMove = NegotiationEngine.applyNegotiationRound(
             proposal = proposal,
             periods = listOf(period),
@@ -498,13 +384,13 @@ class AddOnAvailabilityEngineTest {
             slotOverridesByDate = emptyMap(),
             otherProposalsForSpace = emptyList(),
             allSpacesById = mapOf(1L to primary),
-            allCatalogueById = mapOf(10L to kitchen),
-            allProposals = listOf(conflictingBooking)
+            allCatalogueById = mapOf(10L to disabledKitchen),
+            allProposals = emptyList()
         )
         assertTrue(blockedMove is NegotiationRoundResult.Invalid)
         assertTrue((blockedMove as NegotiationRoundResult.Invalid).message.contains("Prep Kitchen"))
 
-        // Owner moves period to futureDate2 16:00-17:00 where Prep Kitchen is free -> Succeeds!
+        // Owner moves period while Prep Kitchen is active -> Succeeds!
         val cleanMove = NegotiationEngine.applyNegotiationRound(
             proposal = proposal,
             periods = listOf(period),
@@ -524,14 +410,14 @@ class AddOnAvailabilityEngineTest {
             slotOverridesByDate = emptyMap(),
             otherProposalsForSpace = emptyList(),
             allSpacesById = mapOf(1L to primary),
-            allCatalogueById = mapOf(10L to kitchen),
-            allProposals = listOf(conflictingBooking)
+            allCatalogueById = mapOf(10L to activeKitchen),
+            allProposals = emptyList()
         )
         assertTrue(cleanMove is NegotiationRoundResult.Success)
     }
 
     @Test
-    fun subsetTimeSlotAddOns_calculatePricingAndValidateOnlySelectedSubset() {
+    fun subsetTimeSlotAddOns_calculatePricingAndValidateSelectedSubset() {
         val linkedRoom = sampleSpace(id = 2L, name = "VIP Green Room", startingPrice = 50.0, minBid = 40.0)
         val hourlyAv = sampleCatalogueItem(
             id = 11L,
@@ -552,67 +438,36 @@ class AddOnAvailabilityEngineTest {
             linkedCatalogueIds = listOf(11L)
         )
 
-        // Existing confirmed booking holds VIP Green Room ONLY from 11:00–12:00
-        val busyMiddleHour = BidProposalWithPeriods(
-            proposal = BidProposalEntity(
-                id = 70L,
-                spaceId = 2L,
-                spaceNameSnapshot = "VIP Green Room",
-                status = BidProposalStatus.RESERVED,
-                activityName = "Panel",
-                activityType = "Talk",
-                plannedUseDescription = "Prep",
-                totalStartingPrice = 50.0,
-                totalOfferAmount = 50.0
-            ),
-            periods = listOf(
-                BidPeriodEntity(
-                    proposalId = 70L,
-                    spaceId = 2L,
-                    blockKey = "b70",
-                    dateIso = futureDate,
-                    startTime = "11:00",
-                    endTime = "12:00",
-                    slotStartTimesJson = BidValidationEngine.serializeSlotStartTimes(listOf("11:00")),
-                    slotCount = 1,
-                    startingPricePerSlot = 50.0,
-                    startingPriceSubtotal = 50.0,
-                    offerAmount = 50.0
-                )
-            )
-        )
-
         val effectivePrimary = ScheduleSlotCalculator.resolveEffectiveConfig(primary, futureDate, null)
         val allMainSlots = ScheduleSlotCalculator.generateSlotsForDay(effectivePrimary, emptyMap(), emptyMap())
         val slot09 = allMainSlots.first { it.startTime == "09:00" }
         val slot10 = allMainSlots.first { it.startTime == "10:00" }
-        val slot11 = allMainSlots.first { it.startTime == "11:00" }
         val slot12 = allMainSlots.first { it.startTime == "12:00" }
 
-        // 1. Selecting separated subset (09:00–10:00 and 12:00–13:00) avoids the 11:00–12:00 conflict
+        // 1. Selecting separated subset (09:00–10:00 and 12:00–13:00) calculates subtotal & formatted runs label
         val linkedSubsetOk = AddOnAvailabilityEngine.evaluateLinkedSpaceForSlots(
             linkedSpace = linkedRoom,
             dateIso = futureDate,
             selectedSlots = listOf(slot09, slot12),
             dateOverridesForLinkedSpace = emptyMap(),
             slotOverridesForLinkedSpace = emptyMap(),
-            allProposals = listOf(busyMiddleHour)
+            allProposals = emptyList()
         )
         assertTrue(linkedSubsetOk.isAvailable)
         assertEquals(100.0, linkedSubsetOk.startingPriceSubtotal, 0.01) // 2 slots * 50
         assertEquals(80.0, linkedSubsetOk.minRequiredTotal ?: 0.0, 0.01) // 2 slots * 40
         assertEquals("09:00–10:00, 12:00–13:00", linkedSubsetOk.coveredUnitsLabel)
 
-        // 2. Including the busy 11:00 slot marks it unavailable
-        val linkedSubsetConflict = AddOnAvailabilityEngine.evaluateLinkedSpaceForSlots(
-            linkedSpace = linkedRoom,
+        // 2. Disabled linked space returns unavailable even for valid subset slots
+        val linkedDisabled = AddOnAvailabilityEngine.evaluateLinkedSpaceForSlots(
+            linkedSpace = linkedRoom.copy(isDisabled = true),
             dateIso = futureDate,
-            selectedSlots = listOf(slot10, slot11),
+            selectedSlots = listOf(slot09, slot10),
             dateOverridesForLinkedSpace = emptyMap(),
             slotOverridesForLinkedSpace = emptyMap(),
-            allProposals = listOf(busyMiddleHour)
+            allProposals = emptyList()
         )
-        assertFalse(linkedSubsetConflict.isAvailable)
+        assertFalse(linkedDisabled.isAvailable)
 
         // 3. Time-rate service evaluated strictly on 2-hour subset (09:00–11:00) inside a 4-hour main period
         val serviceSubset = AddOnAvailabilityEngine.evaluateCatalogueItemForSlots(
@@ -656,7 +511,7 @@ class AddOnAvailabilityEngineTest {
             slotOverridesByDate = emptyMap(),
             allSpacesById = mapOf(1L to primary, 2L to linkedRoom),
             allCatalogueById = mapOf(11L to hourlyAv),
-            allProposals = listOf(busyMiddleHour)
+            allProposals = emptyList()
         )
         assertTrue(validation is BidValidationResult.Valid)
         val valid = validation as BidValidationResult.Valid

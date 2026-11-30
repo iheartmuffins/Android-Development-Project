@@ -365,7 +365,7 @@ object BidValidationEngine {
         bidderPhone: String = "+1 415 555 0148",
         customerContactSharingEnabled: Boolean = false,
         ownerContactName: String = "Meridian Hospitality Group",
-        ownerContactEmail: String = "maya.lin@venueops.com",
+        ownerContactEmail: String = "maya.lin@venuebay.com",
         ownerContactPhone: String = "+1 415 890 2311",
         customQuestionAnswers: List<CustomQuestionAnswerSnapshot> = emptyList()
     ): Pair<BidProposalEntity, List<BidPeriodEntity>> {
@@ -386,7 +386,7 @@ object BidValidationEngine {
             bidderEmail = bidderEmail.trim().ifBlank { "alex.rivera@example.com" },
             bidderPhone = bidderPhone.trim().ifBlank { "+1 415 555 0148" },
             ownerContactName = ownerContactName.trim().ifBlank { "Meridian Hospitality Group" },
-            ownerContactEmail = ownerContactEmail.trim().ifBlank { "maya.lin@venueops.com" },
+            ownerContactEmail = ownerContactEmail.trim().ifBlank { "maya.lin@venuebay.com" },
             ownerContactPhone = ownerContactPhone.trim().ifBlank { "+1 415 890 2311" },
             customerContactSharingEnabled = customerContactSharingEnabled,
             currency = space.currency,

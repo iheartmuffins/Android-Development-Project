@@ -61,18 +61,25 @@ import kotlinx.coroutines.withContext
  */
 suspend fun copyPickedImageToInternalStorage(context: Context, uri: Uri): String? =
     withContext(Dispatchers.IO) {
+        val coversDir = File(context.filesDir, "venue_covers").apply { mkdirs() }
+        val uniqueSuffix = UUID.randomUUID().toString().take(8)
+        val destFile = File(coversDir, "cover_${System.currentTimeMillis()}_$uniqueSuffix.jpg")
         try {
-            val coversDir = File(context.filesDir, "venue_covers").apply { mkdirs() }
-            val uniqueSuffix = UUID.randomUUID().toString().take(8)
-            val destFile = File(coversDir, "cover_${System.currentTimeMillis()}_$uniqueSuffix.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            val input = context.contentResolver.openInputStream(uri) ?: return@withContext null
+            input.use { stream ->
                 FileOutputStream(destFile).use { output ->
-                    input.copyTo(output)
+                    stream.copyTo(output)
                 }
             }
-            Uri.fromFile(destFile).toString()
+            if (destFile.exists() && destFile.length() > 0L) {
+                Uri.fromFile(destFile).toString()
+            } else {
+                destFile.delete()
+                null
+            }
         } catch (_: Exception) {
-            uri.toString()
+            destFile.delete()
+            null
         }
     }
 

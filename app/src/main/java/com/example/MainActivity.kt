@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,16 +15,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Domain
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
@@ -33,6 +37,8 @@ import androidx.lifecycle.lifecycleScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.PrototypeSampleDataSeeder
 import com.example.data.model.AddOnJsonCodec
+import com.example.data.model.AuthAccountType
+import com.example.data.model.TeamActivityCategory
 import com.example.data.repository.BidRepository
 import com.example.data.repository.BookingRepository
 import com.example.data.repository.CatalogueRepository
@@ -40,7 +46,12 @@ import com.example.data.repository.EventSpaceRepository
 import com.example.data.repository.RoleManagementRepository
 import com.example.data.repository.ScheduleRepository
 import com.example.data.repository.UserProfileRepository
+import com.example.data.roles.RoleActivityFilterEngine
 import com.example.data.roles.RolePermissionEngine
+import com.example.data.roles.TeamActivityFilterState
+import com.example.data.settings.AppThemeMode
+import com.example.data.settings.SettingsRepository
+import com.example.ui.auth.AuthViewModel
 import com.example.ui.booking.BookingViewModel
 import com.example.ui.bookings.UnifiedBookingsViewModel
 import com.example.ui.catalogue.CatalogueViewModel
@@ -55,6 +66,11 @@ import com.example.ui.negotiation.NegotiationViewModel
 import com.example.ui.profile.ProfileViewModel
 import com.example.ui.roles.RoleManagementViewModel
 import com.example.ui.schedule.ScheduleViewModel
+import com.example.ui.settings.SettingsViewModel
+import com.example.ui.screens.AlterPeriodScreen
+import com.example.ui.screens.AssignPeopleToRoleScreen
+import com.example.ui.screens.AuthLoginScreen
+import com.example.ui.screens.AuthSignUpScreen
 import com.example.ui.screens.BidAddOnPickerMode
 import com.example.ui.screens.BidAddOnSelectionScreen
 import com.example.ui.screens.BidSubmissionScreen
@@ -69,6 +85,7 @@ import com.example.ui.screens.DateManagementScreen
 import com.example.ui.screens.EventSpaceCreateEditScreen
 import com.example.ui.screens.EventSpaceDetailScreen
 import com.example.ui.screens.FacilityServiceDetailScreen
+import com.example.ui.screens.FilterHistoryScreen
 import com.example.ui.screens.FinalReviewScreen
 import com.example.ui.screens.OwnerPublicProfileScreen
 import com.example.ui.screens.PersonCreateEditScreen
@@ -80,12 +97,17 @@ import com.example.ui.screens.ProviderSpacesScreen
 import com.example.ui.screens.RoleCreateEditScreen
 import com.example.ui.screens.RoleDetailScreen
 import com.example.ui.screens.RoleManagementScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SlotProposalsScreen
 import com.example.ui.screens.UnifiedBookingsScreen
 import com.example.ui.theme.VenueOpsTheme
 import kotlinx.coroutines.launch
 
 sealed class VenueScreen {
+    object AuthLogin : VenueScreen()
+    data class AuthSignUp(
+        val initialAccountType: String = AuthAccountType.CUSTOMER
+    ) : VenueScreen()
     object OwnerShell : VenueScreen()
     object CustomerShell : VenueScreen()
     object CreateEditSpace : VenueScreen()
@@ -116,6 +138,11 @@ sealed class VenueScreen {
         val isOwnerView: Boolean,
         val returnRoute: VenueScreen
     ) : VenueScreen()
+    data class AlterProposalPeriod(
+        val proposalId: Long,
+        val isOwnerView: Boolean,
+        val returnRoute: VenueScreen
+    ) : VenueScreen()
     data class BlockHistory(
         val proposalId: Long,
         val isOwnerView: Boolean,
@@ -134,6 +161,16 @@ sealed class VenueScreen {
     data class RoleDetail(
         val roleId: Long,
         val returnRoute: VenueScreen = OwnerShell
+    ) : VenueScreen()
+    data class AssignPeopleToRole(
+        val roleId: Long,
+        val returnRoute: VenueScreen
+    ) : VenueScreen()
+    data class ActivityHistoryFilter(
+        val isRoleHistory: Boolean,
+        val roleId: Long? = null,
+        val memberId: Long? = null,
+        val returnRoute: VenueScreen
     ) : VenueScreen()
     data class PersonDetail(
         val memberId: Long,
@@ -185,6 +222,10 @@ class MainActivity : ComponentActivity() {
 
     private val userProfileRepository by lazy {
         UserProfileRepository(database.userProfileDao())
+    }
+
+    private val settingsRepository by lazy {
+        SettingsRepository(applicationContext)
     }
 
     private val viewModel: EventSpaceViewModel by viewModels {
@@ -280,6 +321,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val authViewModel: AuthViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return AuthViewModel(userProfileRepository, roleManagementRepository) as T
+            }
+        }
+    }
+
+    private val settingsViewModel: SettingsViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return SettingsViewModel(settingsRepository, userProfileRepository) as T
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -293,9 +352,16 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            VenueOpsTheme {
+            val appSettings by settingsViewModel.settingsState.collectAsStateWithLifecycle()
+            val darkTheme = when (appSettings.themeMode) {
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            VenueOpsTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     VenueAppNavigation(
+                        authViewModel = authViewModel,
                         viewModel = viewModel,
                         catalogueViewModel = catalogueViewModel,
                         scheduleViewModel = scheduleViewModel,
@@ -304,7 +370,8 @@ class MainActivity : ComponentActivity() {
                         bookingViewModel = bookingViewModel,
                         unifiedBookingsViewModel = unifiedBookingsViewModel,
                         roleManagementViewModel = roleManagementViewModel,
-                        profileViewModel = profileViewModel
+                        profileViewModel = profileViewModel,
+                        settingsViewModel = settingsViewModel
                     )
                 }
             }
@@ -314,6 +381,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun VenueAppNavigation(
+    authViewModel: AuthViewModel,
     viewModel: EventSpaceViewModel,
     catalogueViewModel: CatalogueViewModel,
     scheduleViewModel: ScheduleViewModel,
@@ -322,12 +390,18 @@ fun VenueAppNavigation(
     bookingViewModel: BookingViewModel,
     unifiedBookingsViewModel: UnifiedBookingsViewModel,
     roleManagementViewModel: RoleManagementViewModel,
-    profileViewModel: ProfileViewModel
+    profileViewModel: ProfileViewModel,
+    settingsViewModel: SettingsViewModel
 ) {
-    var currentScreen by remember { mutableStateOf<VenueScreen>(VenueScreen.CustomerShell) }
+    val authSessionState by authViewModel.sessionUiState.collectAsStateWithLifecycle()
+    val appSettings by settingsViewModel.settingsState.collectAsStateWithLifecycle()
+    var hasInitializedRoute by remember { mutableStateOf(false) }
+    var currentScreen by remember { mutableStateOf<VenueScreen>(VenueScreen.AuthLogin) }
     var activeOwnerTab by remember { mutableStateOf(OwnerTab.VENUES) }
     var activeCustomerTab by remember { mutableStateOf(CustomerTab.EXPLORE) }
     var returnToDetailOnCancel by remember { mutableStateOf(false) }
+    var roleDetailTabByRoleId by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
+    var personDetailTabByMemberId by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
 
     val eventSpaceListState by viewModel.listUiState.collectAsStateWithLifecycle()
     val eventSpaceFormState by viewModel.formState.collectAsStateWithLifecycle()
@@ -338,16 +412,220 @@ fun VenueAppNavigation(
     val customerUnifiedBookingsState by unifiedBookingsViewModel.customerUiState.collectAsStateWithLifecycle()
     val roleManagementState by roleManagementViewModel.uiState.collectAsStateWithLifecycle()
     val roleEditorState by roleManagementViewModel.roleEditorUiState.collectAsStateWithLifecycle()
+    val roleHistoryFilters by roleManagementViewModel.roleHistoryFilters.collectAsStateWithLifecycle()
+    val personHistoryFilters by roleManagementViewModel.personHistoryFilters.collectAsStateWithLifecycle()
     val profileOverviewState by profileViewModel.overviewUiState.collectAsStateWithLifecycle()
     val ownerShellSnackbarHostState = remember { SnackbarHostState() }
     val customerShellSnackbarHostState = remember { SnackbarHostState() }
     val navScope = rememberCoroutineScope()
 
+    // Initial routing from persisted AuthSessionEntity
+    LaunchedEffect(authSessionState.isInitialized) {
+        if (authSessionState.isInitialized && !hasInitializedRoute) {
+            hasInitializedRoute = true
+            if (authSessionState.isSignedIn && authSessionState.teamMemberRevocationReason == null) {
+                if (authSessionState.accountType == AuthAccountType.CUSTOMER) {
+                    activeCustomerTab = CustomerTab.EXPLORE
+                    currentScreen = VenueScreen.CustomerShell
+                } else {
+                    activeOwnerTab = OwnerTab.VENUES
+                    currentScreen = VenueScreen.OwnerShell
+                }
+            } else {
+                currentScreen = VenueScreen.AuthLogin
+            }
+        }
+    }
+
+    // Force-sign-out active Team Member session immediately if account is disabled or deleted
+    val teamRevocationReason = authSessionState.teamMemberRevocationReason
+    LaunchedEffect(authSessionState.isInitialized, teamRevocationReason) {
+        if (authSessionState.isInitialized && teamRevocationReason != null) {
+            authViewModel.forceSignOutWithNotice(teamRevocationReason) {
+                currentScreen = VenueScreen.AuthLogin
+            }
+        }
+    }
+
+    // Wire live operational audit logger across Schedule, Negotiation, and Booking ViewModels
+    LaunchedEffect(authSessionState.actorContext) {
+        val actor = authSessionState.actorContext
+        val logger: (String, String, String, String, String) -> Unit = { category, permKey, title, details, target ->
+            roleManagementViewModel.recordOperationalActivity(
+                actorMemberId = actor.actorMemberId,
+                actorName = actor.actorName,
+                roleId = actor.roleId,
+                roleNameSnapshot = actor.roleNameSnapshot,
+                category = category,
+                permissionKey = permKey,
+                actionTitle = title,
+                actionDetails = details,
+                targetName = target
+            )
+        }
+        scheduleViewModel.operationalAuditLogger = logger
+        negotiationViewModel.operationalAuditLogger = logger
+        bookingViewModel.operationalAuditLogger = logger
+    }
+
+    LaunchedEffect(profileOverviewState.ownerProfile.ownerCode) {
+        roleManagementViewModel.activeOwnerCode =
+            profileOverviewState.ownerProfile.ownerCode.ifBlank {
+                com.example.data.model.UserProfileEntity.DEMO_OWNER_CODE
+            }
+    }
+
+    // Keep Owner Bookings tab scoped to active session's space access & Bid/Booking view permissions
+    LaunchedEffect(
+        authSessionState.accessibleSpaceIds,
+        authSessionState.effectivePermissions
+    ) {
+        unifiedBookingsViewModel.updateOwnerAccessScope(
+            allowedSpaceIds = authSessionState.accessibleSpaceIds,
+            canViewBids = authSessionState.hasPermission(RolePermissionEngine.BM_VIEW),
+            canViewConfirmedBookings = authSessionState.hasPermission(RolePermissionEngine.CB_VIEW)
+        )
+    }
+
+    // Apply persisted discovery & bidding privacy preferences to CustomerBiddingViewModel
+    LaunchedEffect(
+        appSettings.customerDefaultSort,
+        appSettings.customerAutoShareContact,
+        appSettings.ownerAutoShareContact
+    ) {
+        customerBiddingViewModel.applySettingsPreferences(
+            defaultSort = appSettings.customerDefaultSort,
+            customerAutoShareContact = appSettings.customerAutoShareContact,
+            ownerAutoShareContact = appSettings.ownerAutoShareContact
+        )
+    }
+
+    if (!authSessionState.isInitialized) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
     Crossfade(targetState = currentScreen, label = "ScreenTransition") { screen ->
         when (screen) {
+            is VenueScreen.AuthLogin -> {
+                AuthLoginScreen(
+                    viewModel = authViewModel,
+                    onLoginSuccess = { accountType ->
+                        if (accountType == AuthAccountType.CUSTOMER) {
+                            activeCustomerTab = CustomerTab.EXPLORE
+                            currentScreen = VenueScreen.CustomerShell
+                        } else {
+                            activeOwnerTab = OwnerTab.VENUES
+                            currentScreen = VenueScreen.OwnerShell
+                        }
+                    },
+                    onNavigateToSignUp = { initialRole ->
+                        currentScreen = VenueScreen.AuthSignUp(initialAccountType = initialRole)
+                    }
+                )
+            }
+
+            is VenueScreen.AuthSignUp -> {
+                AuthSignUpScreen(
+                    viewModel = authViewModel,
+                    initialAccountType = screen.initialAccountType,
+                    onNavigateBackToLogin = {
+                        currentScreen = VenueScreen.AuthLogin
+                    },
+                    onSignUpSuccess = { accountType ->
+                        if (accountType == AuthAccountType.CUSTOMER) {
+                            activeCustomerTab = CustomerTab.EXPLORE
+                            currentScreen = VenueScreen.CustomerShell
+                        } else {
+                            activeOwnerTab = OwnerTab.VENUES
+                            currentScreen = VenueScreen.OwnerShell
+                        }
+                    }
+                )
+            }
+
             is VenueScreen.OwnerShell -> {
-                BackHandler(enabled = activeOwnerTab != OwnerTab.VENUES) {
-                    activeOwnerTab = OwnerTab.VENUES
+                val canViewVenues = authSessionState.hasPermission(RolePermissionEngine.ES_VIEW)
+                val canCreateVenue = authSessionState.hasPermission(RolePermissionEngine.ES_CREATE)
+                val canViewBookings = authSessionState.hasAnyPermission(
+                    RolePermissionEngine.BM_VIEW,
+                    RolePermissionEngine.CB_VIEW
+                )
+                val canViewRoles = authSessionState.hasPermission(RolePermissionEngine.RM_ROLES_VIEW)
+                val canViewPeople = authSessionState.hasPermission(RolePermissionEngine.RM_PEOPLE_VIEW)
+                val canViewRolesTab = canViewRoles || canViewPeople
+
+                val ownerDestinations = buildList {
+                    if (canViewVenues) {
+                        add(
+                            ShellNavDestination(
+                                tab = OwnerTab.VENUES,
+                                label = stringResource(OwnerTab.VENUES.labelRes),
+                                selectedIcon = OwnerTab.VENUES.selectedIcon,
+                                unselectedIcon = OwnerTab.VENUES.unselectedIcon,
+                                testTag = OwnerTab.VENUES.testTag
+                            )
+                        )
+                    }
+                    if (canViewBookings) {
+                        add(
+                            ShellNavDestination(
+                                tab = OwnerTab.BOOKINGS,
+                                label = stringResource(OwnerTab.BOOKINGS.labelRes),
+                                selectedIcon = OwnerTab.BOOKINGS.selectedIcon,
+                                unselectedIcon = OwnerTab.BOOKINGS.unselectedIcon,
+                                testTag = OwnerTab.BOOKINGS.testTag,
+                                badgeCount = ownerUnifiedBookingsState.needsActionCount
+                            )
+                        )
+                    }
+                    if (canViewRolesTab) {
+                        add(
+                            ShellNavDestination(
+                                tab = OwnerTab.ROLES,
+                                label = stringResource(OwnerTab.ROLES.labelRes),
+                                selectedIcon = OwnerTab.ROLES.selectedIcon,
+                                unselectedIcon = OwnerTab.ROLES.unselectedIcon,
+                                testTag = OwnerTab.ROLES.testTag
+                            )
+                        )
+                    }
+                    add(
+                        ShellNavDestination(
+                            tab = OwnerTab.PROFILE,
+                            label = stringResource(OwnerTab.PROFILE.labelRes),
+                            selectedIcon = OwnerTab.PROFILE.selectedIcon,
+                            unselectedIcon = OwnerTab.PROFILE.unselectedIcon,
+                            testTag = OwnerTab.PROFILE.testTag
+                        )
+                    )
+                    if (!authSessionState.isTeamMemberSession) {
+                        add(
+                            ShellNavDestination(
+                                tab = OwnerTab.SETTINGS,
+                                label = stringResource(OwnerTab.SETTINGS.labelRes),
+                                selectedIcon = OwnerTab.SETTINGS.selectedIcon,
+                                unselectedIcon = OwnerTab.SETTINGS.unselectedIcon,
+                                testTag = OwnerTab.SETTINGS.testTag
+                            )
+                        )
+                    }
+                }
+
+                val defaultOwnerTab = ownerDestinations.first().tab
+                LaunchedEffect(ownerDestinations, activeOwnerTab) {
+                    if (ownerDestinations.none { it.tab == activeOwnerTab }) {
+                        activeOwnerTab = defaultOwnerTab
+                    }
+                }
+
+                BackHandler(enabled = activeOwnerTab != defaultOwnerTab) {
+                    activeOwnerTab = defaultOwnerTab
                 }
 
                 LaunchedEffect(activeOwnerTab) {
@@ -356,67 +634,55 @@ fun VenueAppNavigation(
                     }
                 }
 
-                val ownerDestinations = listOf(
-                    ShellNavDestination(
-                        tab = OwnerTab.VENUES,
-                        label = stringResource(OwnerTab.VENUES.labelRes),
-                        selectedIcon = OwnerTab.VENUES.selectedIcon,
-                        unselectedIcon = OwnerTab.VENUES.unselectedIcon,
-                        testTag = OwnerTab.VENUES.testTag
-                    ),
-                    ShellNavDestination(
-                        tab = OwnerTab.BOOKINGS,
-                        label = stringResource(OwnerTab.BOOKINGS.labelRes),
-                        selectedIcon = OwnerTab.BOOKINGS.selectedIcon,
-                        unselectedIcon = OwnerTab.BOOKINGS.unselectedIcon,
-                        testTag = OwnerTab.BOOKINGS.testTag,
-                        badgeCount = ownerUnifiedBookingsState.needsActionCount
-                    ),
-                    ShellNavDestination(
-                        tab = OwnerTab.ROLES,
-                        label = stringResource(OwnerTab.ROLES.labelRes),
-                        selectedIcon = OwnerTab.ROLES.selectedIcon,
-                        unselectedIcon = OwnerTab.ROLES.unselectedIcon,
-                        testTag = OwnerTab.ROLES.testTag
-                    ),
-                    ShellNavDestination(
-                        tab = OwnerTab.PROFILE,
-                        label = stringResource(OwnerTab.PROFILE.labelRes),
-                        selectedIcon = OwnerTab.PROFILE.selectedIcon,
-                        unselectedIcon = OwnerTab.PROFILE.unselectedIcon,
-                        testTag = OwnerTab.PROFILE.testTag
-                    )
-                )
-
                 VenueTabbedShell(
                     isOwnerMode = true,
                     selectedTab = activeOwnerTab,
                     destinations = ownerDestinations,
                     onSelectTab = { activeOwnerTab = it },
                     onSwitchMode = {
-                        if (activeCustomerTab == CustomerTab.BOOKINGS) {
-                            unifiedBookingsViewModel.refreshLifecycleTimers()
+                        if (authSessionState.isTeamMemberSession) {
+                            navScope.launch {
+                                ownerShellSnackbarHostState.showSnackbar(
+                                    "Signed in as a Team Member. Sign out from Profile to switch accounts."
+                                )
+                            }
+                        } else {
+                            if (activeCustomerTab == CustomerTab.BOOKINGS) {
+                                unifiedBookingsViewModel.refreshLifecycleTimers()
+                            }
+                            currentScreen = VenueScreen.CustomerShell
                         }
-                        currentScreen = VenueScreen.CustomerShell
                     },
                     snackbarHost = { SnackbarHost(hostState = ownerShellSnackbarHostState) },
                     floatingActionButton = {
                         when (activeOwnerTab) {
                             OwnerTab.VENUES -> {
-                                CompositeAddFab(
-                                    entityIcon = Icons.Default.Domain,
-                                    contentDescription = "Create Event Space",
-                                    onClick = {
-                                        viewModel.selectSpace(null)
-                                        viewModel.initFormForCreate()
-                                        returnToDetailOnCancel = false
-                                        currentScreen = VenueScreen.CreateEditSpace
-                                    },
-                                    testTag = "create_space_fab"
-                                )
+                                if (canCreateVenue) {
+                                    CompositeAddFab(
+                                        entityIcon = Icons.Default.Domain,
+                                        contentDescription = "Create Event Space",
+                                        onClick = {
+                                            viewModel.selectSpace(null)
+                                            viewModel.initFormForCreate(
+                                                defaultCurrency = appSettings.ownerDefaultCurrency,
+                                                defaultSlotDurationAmount = appSettings.ownerDefaultSlotDurationAmount,
+                                                defaultSlotDurationUnit = appSettings.ownerDefaultSlotDurationUnit,
+                                                defaultBiddingEnabled = appSettings.ownerDefaultBiddingEnabled
+                                            )
+                                            returnToDetailOnCancel = false
+                                            currentScreen = VenueScreen.CreateEditSpace
+                                        },
+                                        testTag = "create_space_fab"
+                                    )
+                                }
                             }
                             OwnerTab.ROLES -> {
-                                if (roleManagementState.selectedTab == 0) {
+                                val effectiveRolesSubTab = when {
+                                    canViewRoles && !canViewPeople -> 0
+                                    !canViewRoles && canViewPeople -> 1
+                                    else -> roleManagementState.selectedTab
+                                }
+                                if (effectiveRolesSubTab == 0 && authSessionState.hasPermission(RolePermissionEngine.RM_ROLES_CREATE)) {
                                     CompositeAddFab(
                                         entityIcon = Icons.Default.AdminPanelSettings,
                                         contentDescription = "Create Reusable Role",
@@ -426,7 +692,7 @@ fun VenueAppNavigation(
                                         },
                                         testTag = "create_role_fab"
                                     )
-                                } else {
+                                } else if (effectiveRolesSubTab == 1 && authSessionState.hasPermission(RolePermissionEngine.RM_PEOPLE_INVITE)) {
                                     CompositeAddFab(
                                         entityIcon = Icons.Default.Person,
                                         contentDescription = "Add Team Member",
@@ -453,7 +719,12 @@ fun VenueAppNavigation(
                                     viewModel = viewModel,
                                     onCreateSpace = {
                                         viewModel.selectSpace(null)
-                                        viewModel.initFormForCreate()
+                                        viewModel.initFormForCreate(
+                                            defaultCurrency = appSettings.ownerDefaultCurrency,
+                                            defaultSlotDurationAmount = appSettings.ownerDefaultSlotDurationAmount,
+                                            defaultSlotDurationUnit = appSettings.ownerDefaultSlotDurationUnit,
+                                            defaultBiddingEnabled = appSettings.ownerDefaultBiddingEnabled
+                                        )
                                         returnToDetailOnCancel = false
                                         currentScreen = VenueScreen.CreateEditSpace
                                     },
@@ -475,7 +746,26 @@ fun VenueAppNavigation(
                                         currentScreen = VenueScreen.CustomerShell
                                     },
                                     embeddedInShell = true,
-                                    externalSnackbarHostState = ownerShellSnackbarHostState
+                                    externalSnackbarHostState = ownerShellSnackbarHostState,
+                                    allowedSpaceIds = authSessionState.accessibleSpaceIds,
+                                    canCreateSpace = canCreateVenue,
+                                    canEditSpace = authSessionState.hasPermission(RolePermissionEngine.ES_EDIT),
+                                    canDisableSpace = authSessionState.hasPermission(RolePermissionEngine.ES_DISABLE),
+                                    canViewSchedule = authSessionState.hasPermission(RolePermissionEngine.DM_VIEW),
+                                    onSpaceDisabledChanged = { space, isDisabled ->
+                                        val actor = authSessionState.actorContext
+                                        roleManagementViewModel.recordOperationalActivity(
+                                            actorMemberId = actor.actorMemberId,
+                                            actorName = actor.actorName,
+                                            roleId = actor.roleId,
+                                            roleNameSnapshot = actor.roleNameSnapshot,
+                                            category = TeamActivityCategory.EVENT_SPACES,
+                                            permissionKey = RolePermissionEngine.ES_DISABLE,
+                                            actionTitle = if (isDisabled) "Disabled Event Space" else "Activated Event Space",
+                                            actionDetails = "${if (isDisabled) "Disabled" else "Activated"} \"${space.name}\" in marketplace.",
+                                            targetName = space.name
+                                        )
+                                    }
                                 )
                             }
                             OwnerTab.BOOKINGS -> {
@@ -503,7 +793,7 @@ fun VenueAppNavigation(
                             OwnerTab.ROLES -> {
                                 RoleManagementScreen(
                                     viewModel = roleManagementViewModel,
-                                    onNavigateBack = { activeOwnerTab = OwnerTab.VENUES },
+                                    onNavigateBack = { activeOwnerTab = defaultOwnerTab },
                                     onViewRole = { role ->
                                         currentScreen = VenueScreen.RoleDetail(
                                             roleId = role.id,
@@ -524,13 +814,24 @@ fun VenueAppNavigation(
                                     },
                                     ownerProfile = profileOverviewState.ownerProfile,
                                     embeddedInShell = true,
-                                    externalSnackbarHostState = ownerShellSnackbarHostState
+                                    externalSnackbarHostState = ownerShellSnackbarHostState,
+                                    canViewRoles = canViewRoles,
+                                    canCreateRole = authSessionState.hasPermission(RolePermissionEngine.RM_ROLES_CREATE),
+                                    canEditRole = authSessionState.hasPermission(RolePermissionEngine.RM_ROLES_EDIT),
+                                    canDeleteRole = authSessionState.hasPermission(RolePermissionEngine.RM_ROLES_DELETE),
+                                    canViewPeople = canViewPeople,
+                                    canCreatePerson = authSessionState.hasPermission(RolePermissionEngine.RM_PEOPLE_INVITE),
+                                    canEditPerson = authSessionState.hasPermission(RolePermissionEngine.RM_PEOPLE_CHANGE),
+                                    canDeletePerson = authSessionState.hasPermission(RolePermissionEngine.RM_PEOPLE_REMOVE)
                                 )
                             }
                             OwnerTab.PROFILE -> {
                                 ProfileTabScreen(
                                     viewModel = profileViewModel,
                                     isOwnerMode = true,
+                                    activeTeamMember = authSessionState.activeTeamMember,
+                                    activeTeamRoleNames = authSessionState.activeTeamRoleNames,
+                                    effectivePermissions = authSessionState.effectivePermissions,
                                     onEditProfile = {
                                         profileViewModel.startEditProfile(isOwnerProfile = true)
                                         currentScreen = VenueScreen.ProfileEdit(
@@ -560,6 +861,29 @@ fun VenueAppNavigation(
                                         }
                                         activeCustomerTab = CustomerTab.EXPLORE
                                         currentScreen = VenueScreen.CustomerShell
+                                    },
+                                    onSignOut = {
+                                        authViewModel.signOut {
+                                            currentScreen = VenueScreen.AuthLogin
+                                        }
+                                    },
+                                    onOwnerIdCopied = { msg ->
+                                        navScope.launch {
+                                            ownerShellSnackbarHostState.showSnackbar(msg)
+                                        }
+                                    },
+                                    themeMode = appSettings.themeMode,
+                                    onSelectThemeMode = settingsViewModel::setThemeMode
+                                )
+                            }
+                            OwnerTab.SETTINGS -> {
+                                SettingsScreen(
+                                    viewModel = settingsViewModel,
+                                    isOwnerMode = true,
+                                    onShowMessage = { msg ->
+                                        navScope.launch {
+                                            ownerShellSnackbarHostState.showSnackbar(msg)
+                                        }
                                     }
                                 )
                             }
@@ -601,6 +925,13 @@ fun VenueAppNavigation(
                         selectedIcon = CustomerTab.PROFILE.selectedIcon,
                         unselectedIcon = CustomerTab.PROFILE.unselectedIcon,
                         testTag = CustomerTab.PROFILE.testTag
+                    ),
+                    ShellNavDestination(
+                        tab = CustomerTab.SETTINGS,
+                        label = stringResource(CustomerTab.SETTINGS.labelRes),
+                        selectedIcon = CustomerTab.SETTINGS.selectedIcon,
+                        unselectedIcon = CustomerTab.SETTINGS.unselectedIcon,
+                        testTag = CustomerTab.SETTINGS.testTag
                     )
                 )
 
@@ -627,7 +958,7 @@ fun VenueAppNavigation(
                                 CustomerMarketplaceScreen(
                                     viewModel = customerBiddingViewModel,
                                     onSwitchToOwnerMode = {
-                                        activeOwnerTab = OwnerTab.VENUES
+                                        activeOwnerTab = OwnerTab.PROFILE
                                         currentScreen = VenueScreen.OwnerShell
                                     },
                                     onSelectSpace = { space ->
@@ -682,11 +1013,24 @@ fun VenueAppNavigation(
                                         }
                                     },
                                     onSwitchToVenueManagement = {
-                                        if (activeOwnerTab == OwnerTab.BOOKINGS) {
-                                            unifiedBookingsViewModel.refreshLifecycleTimers()
-                                        }
-                                        activeOwnerTab = OwnerTab.VENUES
+                                        activeOwnerTab = OwnerTab.PROFILE
                                         currentScreen = VenueScreen.OwnerShell
+                                    },
+                                    onSignOut = {
+                                        authViewModel.signOut {
+                                            currentScreen = VenueScreen.AuthLogin
+                                        }
+                                    }
+                                )
+                            }
+                            CustomerTab.SETTINGS -> {
+                                SettingsScreen(
+                                    viewModel = settingsViewModel,
+                                    isOwnerMode = false,
+                                    onShowMessage = { msg ->
+                                        navScope.launch {
+                                            customerShellSnackbarHostState.showSnackbar(msg)
+                                        }
                                     }
                                 )
                             }
@@ -698,6 +1042,10 @@ fun VenueAppNavigation(
             is VenueScreen.CreateEditSpace -> {
                 val isDraftSpace = !eventSpaceFormState.isEditMode || eventSpaceFormState.id == 0L
                 val draftSpaceName = eventSpaceFormState.name.trim().ifBlank { "New Event Space" }
+                val canManageQuestions = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_QUESTIONS)
+                val canManageAdditionalSpaces = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_ADD_SPACES)
+                val canManageFacilities = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_FACILITIES)
+                val canManageServices = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_SERVICES)
                 EventSpaceCreateEditScreen(
                     viewModel = viewModel,
                     onNavigateBack = {
@@ -710,6 +1058,23 @@ fun VenueAppNavigation(
                         }
                     },
                     onSaveSuccess = { savedEntity ->
+                        val actor = authSessionState.actorContext
+                        val wasEdit = eventSpaceFormState.isEditMode
+                        roleManagementViewModel.recordOperationalActivity(
+                            actorMemberId = actor.actorMemberId,
+                            actorName = actor.actorName,
+                            roleId = actor.roleId,
+                            roleNameSnapshot = actor.roleNameSnapshot,
+                            category = TeamActivityCategory.EVENT_SPACES,
+                            permissionKey = if (wasEdit) RolePermissionEngine.ES_EDIT else RolePermissionEngine.ES_CREATE,
+                            actionTitle = if (wasEdit) "Edited Event Space" else "Created Event Space",
+                            actionDetails = if (wasEdit) {
+                                "Updated listing configuration for \"${savedEntity.name}\"."
+                            } else {
+                                "Created new event space listing \"${savedEntity.name}\"."
+                            },
+                            targetName = savedEntity.name
+                        )
                         viewModel.selectSpace(savedEntity)
                         currentScreen = VenueScreen.SpaceDetail(savedEntity.id)
                     },
@@ -717,6 +1082,12 @@ fun VenueAppNavigation(
                         catalogueViewModel.initFormForCreate(
                             spaceId = if (isDraftSpace) 0L else eventSpaceFormState.id,
                             spaceName = draftSpaceName,
+                            defaultCategory = if (canManageFacilities) {
+                                com.example.data.model.CatalogueCategory.FACILITY
+                            } else {
+                                com.example.data.model.CatalogueCategory.SERVICE
+                            },
+                            defaultCurrency = eventSpaceFormState.currency,
                             onDraftSave = if (isDraftSpace) { entity ->
                                 viewModel.upsertDraftFacility(entity)
                             } else null
@@ -758,7 +1129,11 @@ fun VenueAppNavigation(
                         } else {
                             catalogueViewModel.deleteItem(item)
                         }
-                    }
+                    },
+                    canManageQuestions = canManageQuestions,
+                    canManageAdditionalSpaces = canManageAdditionalSpaces,
+                    canManageFacilities = canManageFacilities,
+                    canManageServices = canManageServices
                 )
             }
 
@@ -770,7 +1145,9 @@ fun VenueAppNavigation(
                     },
                     onSaveSuccess = {
                         currentScreen = screen.returnRoute
-                    }
+                    },
+                    canManageFacilities = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_FACILITIES),
+                    canManageServices = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_SERVICES)
                 )
             }
 
@@ -805,6 +1182,11 @@ fun VenueAppNavigation(
                             } else {
                                 catalogueViewModel.setItemDisabled(resolvedItem.id, disabled)
                             }
+                        },
+                        canManage = if (resolvedItem.category == com.example.data.model.CatalogueCategory.FACILITY) {
+                            authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_FACILITIES)
+                        } else {
+                            authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_SERVICES)
                         }
                     )
                 } else {
@@ -844,6 +1226,18 @@ fun VenueAppNavigation(
                         },
                         onSetDisabled = { isDisabled ->
                             viewModel.setSpaceDisabled(space.id, isDisabled)
+                            val actor = authSessionState.actorContext
+                            roleManagementViewModel.recordOperationalActivity(
+                                actorMemberId = actor.actorMemberId,
+                                actorName = actor.actorName,
+                                roleId = actor.roleId,
+                                roleNameSnapshot = actor.roleNameSnapshot,
+                                category = TeamActivityCategory.EVENT_SPACES,
+                                permissionKey = RolePermissionEngine.ES_DISABLE,
+                                actionTitle = if (isDisabled) "Disabled Event Space" else "Activated Event Space",
+                                actionDetails = "${if (isDisabled) "Disabled" else "Activated"} \"${space.name}\" in marketplace.",
+                                targetName = space.name
+                            )
                         },
                         onToggleFacilitiesEnabled = { enabled ->
                             viewModel.setSpaceFacilitiesEnabled(space, enabled)
@@ -872,14 +1266,25 @@ fun VenueAppNavigation(
                             catalogueViewModel.deleteItem(item)
                         },
                         onAddFacility = {
+                            val canManageFac = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_FACILITIES)
                             catalogueViewModel.initFormForCreate(
                                 spaceId = space.id,
-                                spaceName = space.name
+                                spaceName = space.name,
+                                defaultCategory = if (canManageFac) {
+                                    com.example.data.model.CatalogueCategory.FACILITY
+                                } else {
+                                    com.example.data.model.CatalogueCategory.SERVICE
+                                },
+                                defaultCurrency = space.currency
                             )
                             currentScreen = VenueScreen.FacilityServiceEditor(
                                 returnRoute = screen
                             )
-                        }
+                        },
+                        canEditSpace = authSessionState.hasPermission(RolePermissionEngine.ES_EDIT),
+                        canDisableSpace = authSessionState.hasPermission(RolePermissionEngine.ES_DISABLE),
+                        canManageFacilities = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_FACILITIES),
+                        canManageServices = authSessionState.hasPermission(RolePermissionEngine.ES_MANAGE_SERVICES)
                     )
                 } else {
                     LaunchedEffect(Unit) {
@@ -912,7 +1317,13 @@ fun VenueAppNavigation(
                     onOpenSlotDetails = { startTime ->
                         scheduleViewModel.selectSlot(startTime)
                         currentScreen = VenueScreen.SlotProposals(screen.spaceId, screen.dateIso, startTime)
-                    }
+                    },
+                    canManageDayActive = authSessionState.hasPermission(RolePermissionEngine.DM_DAY_ACTIVE),
+                    canManageDayWindows = authSessionState.hasPermission(RolePermissionEngine.DM_DAY_WINDOWS),
+                    canManageDaySlotsConfig = authSessionState.hasPermission(RolePermissionEngine.DM_DAY_SLOTS_CONFIG),
+                    canManageDayPricing = authSessionState.hasPermission(RolePermissionEngine.DM_DAY_PRICING),
+                    canResetDay = authSessionState.hasPermission(RolePermissionEngine.DM_DAY_RESET),
+                    canManageSlots = authSessionState.hasPermission(RolePermissionEngine.DM_MANAGE_SLOTS)
                 )
             }
 
@@ -924,12 +1335,14 @@ fun VenueAppNavigation(
                         currentScreen = VenueScreen.DateManagement(screen.spaceId, screen.dateIso)
                     },
                     onOpenProposal = { proposalId ->
-                        negotiationViewModel.openProposal(proposalId, isOwnerView = true)
-                        currentScreen = VenueScreen.ProposalReview(
-                            proposalId = proposalId,
-                            isOwnerView = true,
-                            returnRoute = screen
-                        )
+                        if (authSessionState.hasPermission(RolePermissionEngine.BM_VIEW)) {
+                            negotiationViewModel.openProposal(proposalId, isOwnerView = true)
+                            currentScreen = VenueScreen.ProposalReview(
+                                proposalId = proposalId,
+                                isOwnerView = true,
+                                returnRoute = screen
+                            )
+                        }
                     }
                 )
             }
@@ -963,12 +1376,19 @@ fun VenueAppNavigation(
                     } else {
                         emptyList()
                     }
+                    val isOwnListing = com.example.data.auth.AuthEngine.isSelfOwnedListing(
+                        isSignedIn = authSessionState.isSignedIn,
+                        accountType = authSessionState.accountType,
+                        sessionEmail = authSessionState.session?.email.orEmpty(),
+                        ownerEmail = profileOverviewState.ownerProfile.privateEmail
+                    )
                     CustomerSpaceDetailScreen(
                         space = space,
                         ownerProfile = profileOverviewState.ownerProfile,
                         ownerActiveSpacesCount = profileOverviewState.ownerActiveSpaces.size,
                         linkedSpaces = activeLinkedSpaces,
                         linkedCatalogueItems = activeSpaceFacilities,
+                        isOwnListing = isOwnListing,
                         onViewOwnerProfile = {
                             currentScreen = VenueScreen.OwnerPublicProfile(
                                 isOwnerPreview = false,
@@ -981,8 +1401,10 @@ fun VenueAppNavigation(
                             currentScreen = VenueScreen.CustomerShell
                         },
                         onPlaceBid = {
-                            customerBiddingViewModel.startNewBidForSpace(space.id)
-                            currentScreen = VenueScreen.BidSubmission(space.id)
+                            if (!isOwnListing) {
+                                customerBiddingViewModel.startNewBidForSpace(space.id)
+                                currentScreen = VenueScreen.BidSubmission(space.id)
+                            }
                         }
                     )
                 } else {
@@ -994,25 +1416,37 @@ fun VenueAppNavigation(
             }
 
             is VenueScreen.BidSubmission -> {
-                BidSubmissionScreen(
-                    viewModel = customerBiddingViewModel,
-                    onNavigateBack = {
-                        currentScreen = VenueScreen.CustomerSpaceDetail(screen.spaceId)
-                    },
-                    onBidSubmitted = {
-                        unifiedBookingsViewModel.refreshLifecycleTimers()
-                        activeCustomerTab = CustomerTab.BOOKINGS
-                        currentScreen = VenueScreen.CustomerShell
-                    },
-                    onOpenAddOnSelection = { mode, initialKey, initialTab ->
-                        currentScreen = VenueScreen.BidAddOnSelection(
-                            spaceId = screen.spaceId,
-                            mode = mode,
-                            initialSelectedItemKey = initialKey,
-                            initialTabIndex = initialTab
-                        )
-                    }
+                val isOwnListing = com.example.data.auth.AuthEngine.isSelfOwnedListing(
+                    isSignedIn = authSessionState.isSignedIn,
+                    accountType = authSessionState.accountType,
+                    sessionEmail = authSessionState.session?.email.orEmpty(),
+                    ownerEmail = profileOverviewState.ownerProfile.privateEmail
                 )
+                if (isOwnListing) {
+                    LaunchedEffect(Unit) {
+                        currentScreen = VenueScreen.CustomerSpaceDetail(screen.spaceId)
+                    }
+                } else {
+                    BidSubmissionScreen(
+                        viewModel = customerBiddingViewModel,
+                        onNavigateBack = {
+                            currentScreen = VenueScreen.CustomerSpaceDetail(screen.spaceId)
+                        },
+                        onBidSubmitted = {
+                            unifiedBookingsViewModel.refreshLifecycleTimers()
+                            activeCustomerTab = CustomerTab.BOOKINGS
+                            currentScreen = VenueScreen.CustomerShell
+                        },
+                        onOpenAddOnSelection = { mode, initialKey, initialTab ->
+                            currentScreen = VenueScreen.BidAddOnSelection(
+                                spaceId = screen.spaceId,
+                                mode = mode,
+                                initialSelectedItemKey = initialKey,
+                                initialTabIndex = initialTab
+                            )
+                        }
+                    )
+                }
             }
 
             is VenueScreen.BidAddOnSelection -> {
@@ -1041,6 +1475,13 @@ fun VenueAppNavigation(
                             returnRoute = screen
                         )
                     },
+                    onOpenAlterPeriod = {
+                        currentScreen = VenueScreen.AlterProposalPeriod(
+                            proposalId = screen.proposalId,
+                            isOwnerView = screen.isOwnerView,
+                            returnRoute = screen
+                        )
+                    },
                     onOpenFinalReview = {
                         currentScreen = VenueScreen.FinalReview(
                             proposalId = screen.proposalId,
@@ -1060,6 +1501,20 @@ fun VenueAppNavigation(
                                 )
                             }
                         )
+                    },
+                    canManageBids = if (screen.isOwnerView) {
+                        authSessionState.hasPermission(RolePermissionEngine.BM_MANAGE)
+                    } else {
+                        true
+                    }
+                )
+            }
+
+            is VenueScreen.AlterProposalPeriod -> {
+                AlterPeriodScreen(
+                    viewModel = negotiationViewModel,
+                    onNavigateBack = {
+                        currentScreen = screen.returnRoute
                     }
                 )
             }
@@ -1110,6 +1565,11 @@ fun VenueAppNavigation(
                             isOwnerView = screen.isOwnerView,
                             returnRoute = screen
                         )
+                    },
+                    canManageBookings = if (screen.isOwnerView) {
+                        authSessionState.hasPermission(RolePermissionEngine.CB_MANAGE)
+                    } else {
+                        true
                     }
                 )
             }
@@ -1120,10 +1580,40 @@ fun VenueAppNavigation(
                     val assignedMembers = roleManagementState.members.filter {
                         roleItem.role.id in RolePermissionEngine.memberAssignedRoleIds(it)
                     }
+                    val activeTab = roleDetailTabByRoleId[roleItem.role.id] ?: 0
+                    val roleFilter = roleHistoryFilters[roleItem.role.id] ?: TeamActivityFilterState()
                     RoleDetailScreen(
                         role = roleItem.role,
                         assignedMembers = assignedMembers,
                         spaces = roleManagementState.spaces,
+                        activityLogs = roleManagementState.activityLogs,
+                        selectedTab = activeTab,
+                        onSelectTab = { nextTab ->
+                            roleDetailTabByRoleId = roleDetailTabByRoleId + (roleItem.role.id to nextTab)
+                        },
+                        historyFilterState = roleFilter,
+                        onUpdateHistoryFilter = { updatedFilter ->
+                            roleManagementViewModel.updateRoleHistoryFilter(roleItem.role.id, updatedFilter)
+                        },
+                        onOpenFilterHistory = {
+                            currentScreen = VenueScreen.ActivityHistoryFilter(
+                                isRoleHistory = true,
+                                roleId = roleItem.role.id,
+                                returnRoute = screen
+                            )
+                        },
+                        onOpenAssignPeople = {
+                            currentScreen = VenueScreen.AssignPeopleToRole(
+                                roleId = roleItem.role.id,
+                                returnRoute = screen
+                            )
+                        },
+                        onSetMemberRoleEnabled = { member, enabledNow ->
+                            roleManagementViewModel.setMemberRoleEnabled(member, roleItem.role, enabledNow)
+                        },
+                        onRemoveMemberFromRole = { member, onDone ->
+                            roleManagementViewModel.removeMemberFromRole(member, roleItem.role, onDone)
+                        },
                         onNavigateBack = {
                             if (screen.returnRoute is VenueScreen.OwnerShell) {
                                 activeOwnerTab = OwnerTab.ROLES
@@ -1142,13 +1632,111 @@ fun VenueAppNavigation(
                                 memberId = member.id,
                                 returnRoute = screen
                             )
-                        }
+                        },
+                        canEditRole = authSessionState.hasPermission(RolePermissionEngine.RM_ROLES_EDIT),
+                        canManagePeopleAccess = authSessionState.hasPermission(RolePermissionEngine.RM_PEOPLE_CHANGE)
                     )
                 } else {
                     LaunchedEffect(Unit) {
                         activeOwnerTab = OwnerTab.ROLES
                         currentScreen = VenueScreen.OwnerShell
                     }
+                }
+            }
+
+            is VenueScreen.AssignPeopleToRole -> {
+                val roleItem = roleManagementState.roles.firstOrNull { it.role.id == screen.roleId }
+                if (roleItem != null) {
+                    AssignPeopleToRoleScreen(
+                        role = roleItem.role,
+                        allMembers = roleManagementState.members,
+                        onNavigateBack = {
+                            currentScreen = screen.returnRoute
+                        },
+                        onConfirmAssign = { selectedIds ->
+                            roleManagementViewModel.assignMembersToRole(roleItem.role, selectedIds) { msg ->
+                                roleDetailTabByRoleId = roleDetailTabByRoleId + (roleItem.role.id to 1)
+                                currentScreen = screen.returnRoute
+                                navScope.launch {
+                                    ownerShellSnackbarHostState.showSnackbar(msg)
+                                }
+                            }
+                        }
+                    )
+                } else {
+                    LaunchedEffect(Unit) {
+                        currentScreen = screen.returnRoute
+                    }
+                }
+            }
+
+            is VenueScreen.ActivityHistoryFilter -> {
+                if (screen.isRoleHistory && screen.roleId != null) {
+                    val roleItem = roleManagementState.roles.firstOrNull { it.role.id == screen.roleId }
+                    if (roleItem != null) {
+                        val assignedMemberIds = roleManagementState.members
+                            .filter { roleItem.role.id in RolePermissionEngine.memberAssignedRoleIds(it) }
+                            .map { it.id }
+                            .toSet()
+                        val roleLogs = RoleActivityFilterEngine.logsForRole(
+                            allLogs = roleManagementState.activityLogs,
+                            roleId = roleItem.role.id,
+                            assignedMemberIds = assignedMemberIds
+                        )
+                        val initialFilter = roleHistoryFilters[roleItem.role.id] ?: TeamActivityFilterState()
+                        val roleEnabledPermissions = RolePermissionEngine.parsePermissions(roleItem.role.permissionsJson)
+                        FilterHistoryScreen(
+                            subtitle = "OWNER / SELLER MODE • ${roleItem.role.name} History",
+                            logs = roleLogs,
+                            enabledPermissionKeys = roleEnabledPermissions,
+                            initialFilter = initialFilter,
+                            onNavigateBack = {
+                                currentScreen = screen.returnRoute
+                            },
+                            onApplyFilter = { applied ->
+                                roleManagementViewModel.updateRoleHistoryFilter(roleItem.role.id, applied)
+                                roleDetailTabByRoleId = roleDetailTabByRoleId + (roleItem.role.id to 2)
+                                currentScreen = screen.returnRoute
+                            }
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { currentScreen = screen.returnRoute }
+                    }
+                } else if (!screen.isRoleHistory && screen.memberId != null) {
+                    val member = roleManagementState.members.firstOrNull { it.id == screen.memberId }
+                    if (member != null) {
+                        val memberLogs = RoleActivityFilterEngine.logsForMember(
+                            allLogs = roleManagementState.activityLogs,
+                            memberId = member.id
+                        )
+                        val rolesById = roleManagementState.roles.associate { it.role.id to it.role }
+                        val personEnabledPermissions = RolePermissionEngine.memberAssignedRoleIds(member)
+                            .flatMap { assignedRoleId ->
+                                rolesById[assignedRoleId]?.let {
+                                    RolePermissionEngine.parsePermissions(it.permissionsJson)
+                                }.orEmpty()
+                            }
+                            .toSet()
+                        val initialFilter = personHistoryFilters[member.id] ?: TeamActivityFilterState()
+                        FilterHistoryScreen(
+                            subtitle = "OWNER / SELLER MODE • ${member.fullName} History",
+                            logs = memberLogs,
+                            enabledPermissionKeys = personEnabledPermissions,
+                            initialFilter = initialFilter,
+                            onNavigateBack = {
+                                currentScreen = screen.returnRoute
+                            },
+                            onApplyFilter = { applied ->
+                                roleManagementViewModel.updatePersonHistoryFilter(member.id, applied)
+                                personDetailTabByMemberId = personDetailTabByMemberId + (member.id to 1)
+                                currentScreen = screen.returnRoute
+                            }
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { currentScreen = screen.returnRoute }
+                    }
+                } else {
+                    LaunchedEffect(Unit) { currentScreen = screen.returnRoute }
                 }
             }
 
@@ -1159,10 +1747,28 @@ fun VenueAppNavigation(
                     val assignedRoles = roleManagementState.roles
                         .map { it.role }
                         .filter { it.id in roleIds }
+                    val activeTab = personDetailTabByMemberId[member.id] ?: 0
+                    val personFilter = personHistoryFilters[member.id] ?: TeamActivityFilterState()
                     PersonDetailScreen(
                         member = member,
                         assignedRoles = assignedRoles,
                         spaces = roleManagementState.spaces,
+                        activityLogs = roleManagementState.activityLogs,
+                        selectedTab = activeTab,
+                        onSelectTab = { nextTab ->
+                            personDetailTabByMemberId = personDetailTabByMemberId + (member.id to nextTab)
+                        },
+                        historyFilterState = personFilter,
+                        onUpdateHistoryFilter = { updatedFilter ->
+                            roleManagementViewModel.updatePersonHistoryFilter(member.id, updatedFilter)
+                        },
+                        onOpenFilterHistory = {
+                            currentScreen = VenueScreen.ActivityHistoryFilter(
+                                isRoleHistory = false,
+                                memberId = member.id,
+                                returnRoute = screen
+                            )
+                        },
                         onNavigateBack = {
                             if (screen.returnRoute is VenueScreen.OwnerShell) {
                                 activeOwnerTab = OwnerTab.ROLES
@@ -1181,7 +1787,9 @@ fun VenueAppNavigation(
                                 roleId = role.id,
                                 returnRoute = screen
                             )
-                        }
+                        },
+                        canEditPerson = authSessionState.hasPermission(RolePermissionEngine.RM_PEOPLE_CHANGE),
+                        canViewRole = authSessionState.hasPermission(RolePermissionEngine.RM_ROLES_VIEW)
                     )
                 } else {
                     LaunchedEffect(Unit) {

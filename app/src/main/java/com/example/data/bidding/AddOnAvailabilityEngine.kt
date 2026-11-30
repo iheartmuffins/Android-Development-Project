@@ -56,8 +56,9 @@ object AddOnAvailabilityEngine {
     }
 
     /**
-     * Verifies whether a Linked Additional Event Space is open, enabled, and conflict-free
-     * across [startTime, endTime] on [dateIso].
+     * Verifies that a Linked Additional Event Space is enabled and calculates its starting price
+     * and private minimum across [startTime, endTime] on [dateIso] without cross-transaction
+     * reservation conflict blocking, allowing customers to freely select any chosen main-space slots.
      */
     fun checkLinkedSpaceAvailability(
         linkedSpace: EventSpaceEntity,
@@ -91,77 +92,16 @@ object AddOnAvailabilityEngine {
             dateIso = dateIso,
             override = dateOverridesForLinkedSpace[dateIso]
         )
-        if (!effective.isOpen) {
-            return AddOnAvailabilityStatus(
-                isAvailable = false,
-                reason = "${linkedSpace.name} is closed on ${ScheduleSlotCalculator.formatFullDateDisplay(dateIso)}."
-            )
+        val slotDurationMinutes = if (effective.slotDurationUnit.equals("HOURS", ignoreCase = true)) {
+            (effective.slotDurationAmount * 60).coerceAtLeast(1)
+        } else {
+            effective.slotDurationAmount.coerceAtLeast(1)
         }
+        val reqMinutes = (reqEnd - reqStart).coerceAtLeast(1)
+        val slotCount = kotlin.math.ceil(reqMinutes.toDouble() / slotDurationMinutes.toDouble())
+            .toInt()
+            .coerceAtLeast(1)
 
-        val relevantProposals = allProposals.filter { it.proposal.id != excludeProposalId }
-        val primarySpaceProposals = relevantProposals.filter { it.proposal.spaceId == linkedSpace.id }
-        val ownerIndex = BidValidationEngine.buildOwnerSlotProposalIndex(primarySpaceProposals, nowMillis)
-        val generatedSlots = ScheduleSlotCalculator.generateSlotsForDay(
-            config = effective,
-            slotOverrides = slotOverridesForLinkedSpace[dateIso].orEmpty(),
-            slotProposalsByStartTime = ownerIndex[dateIso].orEmpty()
-        )
-
-        // Check whether linkedSpace is already booked as a linked additional space in another held/confirmed bid
-        val linkedConflictProposal = relevantProposals.firstOrNull { item ->
-            val effectiveStatus = BidValidationEngine.effectiveCustomerStatus(item.proposal, nowMillis)
-            if (!BidProposalStatus.isConfirmedOrHeld(effectiveStatus)) return@firstOrNull false
-            item.periods.any { period ->
-                period.dateIso == dateIso &&
-                    timeRangesOverlap(period.startTime, period.endTime, startTime, endTime) &&
-                    AddOnJsonCodec.parsePeriodAddOns(period.attachedAddOnsJson).any {
-                        it.addOnType == PeriodAddOnType.LINKED_SPACE && it.targetId == linkedSpace.id
-                    }
-            }
-        }
-        if (linkedConflictProposal != null) {
-            return AddOnAvailabilityStatus(
-                isAvailable = false,
-                reason = "${linkedSpace.name} is already reserved as an add-on during $startTime–$endTime."
-            )
-        }
-
-        // Gather all slots of linkedSpace that overlap [reqStart, reqEnd]
-        val overlappingSlots = generatedSlots.filter { slot ->
-            timeRangesOverlap(slot.startTime, slot.endTime, startTime, endTime)
-        }.sortedBy { it.startTime }
-
-        if (overlappingSlots.isEmpty()) {
-            return AddOnAvailabilityStatus(
-                isAvailable = false,
-                reason = "${linkedSpace.name} has no operating slots during $startTime–$endTime."
-            )
-        }
-
-        // Ensure every overlapping slot is enabled and has no accepted/held/confirmed primary booking
-        val blockedSlot = overlappingSlots.firstOrNull { !it.isEnabled || !it.canToggleOff || it.hasAcceptedBid }
-        if (blockedSlot != null) {
-            val detail = if (!blockedSlot.isEnabled) "turned Off" else "already held or reserved"
-            return AddOnAvailabilityStatus(
-                isAvailable = false,
-                reason = "${linkedSpace.name} slot ${blockedSlot.startTime}–${blockedSlot.endTime} is $detail."
-            )
-        }
-
-        // Verify continuous coverage across [reqStart, reqEnd] with no closed operating gaps
-        val firstStart = parseTimeToMinutes(overlappingSlots.first().startTime) ?: Int.MAX_VALUE
-        val lastEnd = parseTimeToMinutes(overlappingSlots.last().endTime) ?: Int.MIN_VALUE
-        val contiguous = (0 until overlappingSlots.size - 1).all { idx ->
-            overlappingSlots[idx].endTime == overlappingSlots[idx + 1].startTime
-        }
-        if (firstStart > reqStart || lastEnd < reqEnd || !contiguous) {
-            return AddOnAvailabilityStatus(
-                isAvailable = false,
-                reason = "${linkedSpace.name} is not continuously open across $startTime–$endTime."
-            )
-        }
-
-        val slotCount = overlappingSlots.size
         val startingSubtotal = effective.startingPricePerSlot * slotCount
         val minRequired = if (linkedSpace.isBiddingEnabled) {
             effective.minAcceptableBidPerSlot?.let { it * slotCount }
@@ -178,8 +118,9 @@ object AddOnAvailabilityEngine {
     }
 
     /**
-     * Verifies whether an account-level Facility or Service is enabled and not already
-     * double-booked in an active held/confirmed booking overlapping [startTime, endTime] on [dateIso].
+     * Verifies that a space-owned Facility or Service is enabled and calculates its fixed or
+     * time-rate subtotal across [startTime, endTime]. Because Facilities & Services belong
+     * exclusively to the main event space, no cross-transaction conflict filtering is applied.
      */
     fun checkCatalogueItemAvailability(
         item: CatalogueItemEntity,
@@ -194,31 +135,6 @@ object AddOnAvailabilityEngine {
             return AddOnAvailabilityStatus(
                 isAvailable = false,
                 reason = "${item.name} is currently disabled."
-            )
-        }
-
-        val addOnType = if (item.category == com.example.data.model.CatalogueCategory.SERVICE) {
-            PeriodAddOnType.SERVICE
-        } else {
-            PeriodAddOnType.FACILITY
-        }
-
-        val conflicting = allProposals.firstOrNull { proposalWithPeriods ->
-            if (proposalWithPeriods.proposal.id == excludeProposalId) return@firstOrNull false
-            val effectiveStatus = BidValidationEngine.effectiveCustomerStatus(proposalWithPeriods.proposal, nowMillis)
-            if (!BidProposalStatus.isConfirmedOrHeld(effectiveStatus)) return@firstOrNull false
-            proposalWithPeriods.periods.any { period ->
-                period.dateIso == dateIso &&
-                    timeRangesOverlap(period.startTime, period.endTime, startTime, endTime) &&
-                    AddOnJsonCodec.parsePeriodAddOns(period.attachedAddOnsJson).any {
-                        it.addOnType == addOnType && it.targetId == item.id
-                    }
-            }
-        }
-        if (conflicting != null) {
-            return AddOnAvailabilityStatus(
-                isAvailable = false,
-                reason = "${item.name} is already reserved on ${ScheduleSlotCalculator.formatFullDateDisplay(dateIso)} during $startTime–$endTime."
             )
         }
 

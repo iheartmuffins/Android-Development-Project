@@ -492,13 +492,21 @@ private fun formatCompactPrice(value: Double): String {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CustomerMarketplaceCard(
     space: EventSpaceEntity,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val unitLabel = if (space.slotDurationUnit == "HOURS") "hr" else "m"
+    val formattedPrice = formatCompactPrice(space.startingPricePerSlot)
+    val pricingModeText = if (space.isBiddingEnabled) {
+        stringResource(R.string.badge_bidding_open)
+    } else {
+        stringResource(R.string.badge_fixed_rate)
+    }
+    val attrKeys = space.customSpecifications.keys.map { it.trim() }.filter { it.isNotEmpty() }
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -524,7 +532,7 @@ private fun CustomerMarketplaceCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 2. Single-Line Truncated Title + Address
+            // 2. Venue Name & Location
             Text(
                 text = space.name,
                 style = MaterialTheme.typography.titleMedium,
@@ -556,58 +564,36 @@ private fun CustomerMarketplaceCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Dedicated Pricing Mode Badge Row (Reservations-Only v1)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
+            // 3. Strictly 1 Single Row of 3 Crucial Pills: Space Type | Capacity | Price per Slot
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("customer_space_crucial_pills_${space.id}"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                StatusBadgePill(
-                    label = if (space.isBiddingEnabled) {
-                        stringResource(R.string.badge_bidding_open)
-                    } else {
-                        stringResource(R.string.badge_fixed_rate)
-                    },
-                    containerColor = if (space.isBiddingEnabled) {
-                        StatusNegotiationContainer
-                    } else {
-                        StatusDisabledContainer
-                    },
-                    contentColor = if (space.isBiddingEnabled) {
-                        StatusNegotiation
-                    } else {
-                        StatusDisabled
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 4. Key Specs & Public Starting Rate
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.Domain,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = space.spaceType,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -617,91 +603,103 @@ private fun CustomerMarketplaceCard(
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.People,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Up to ${space.capacity}",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    val unitLabel = if (space.slotDurationUnit == "HOURS") "hr" else "m"
                     Text(
-                        text = "From ${space.currency} ${space.startingPricePerSlot} / ${space.slotDurationAmount}$unitLabel",
+                        text = "${space.currency} $formattedPrice/${space.slotDurationAmount}$unitLabel",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
             }
 
-            // 5. Suitable-use Event Tags
-            if (space.tags.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    space.tags.take(4).forEach { tag ->
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                        ) {
-                            Text(
-                                text = tag,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 4. Secondary Venue Information in clean (x: y) text format
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                VenueKeyValueInfoLine(
+                    label = "Pricing",
+                    value = pricingModeText,
+                    valueColor = if (space.isBiddingEnabled) {
+                        StatusNegotiation
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
                     }
-                    if (space.tags.size > 4) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                        ) {
-                            Text(
-                                text = "+${space.tags.size - 4}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
+                )
+                if (space.tags.isNotEmpty()) {
+                    val eventsText = space.tags.take(4).joinToString(", ") +
+                        if (space.tags.size > 4) " +${space.tags.size - 4} more" else ""
+                    VenueKeyValueInfoLine(
+                        label = "Events",
+                        value = eventsText
+                    )
+                }
+                if (attrKeys.isNotEmpty()) {
+                    val specsText = attrKeys.take(3).joinToString(", ") +
+                        if (attrKeys.size > 3) " +${attrKeys.size - 3} more" else ""
+                    VenueKeyValueInfoLine(
+                        label = "Specs",
+                        value = specsText
+                    )
                 }
             }
-
-            // 6. Highlighted Specification Attributes summary (if configured)
-            val attrKeys = space.customSpecifications.keys.map { it.trim() }.filter { it.isNotEmpty() }
-            if (attrKeys.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Specs: ${attrKeys.take(3).joinToString(" • ")}" +
-                        if (attrKeys.size > 3) " +${attrKeys.size - 3} more" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
+    }
+}
+
+@Composable
+private fun VenueKeyValueInfoLine(
+    label: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$label: ",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

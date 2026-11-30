@@ -112,7 +112,7 @@ object BookingPolicyEngine {
         space: EventSpaceEntity?,
         confirmedAtMillis: Long = System.currentTimeMillis()
     ): Pair<ConfirmedBookingEntity, BookingLifecycleEventEntity> {
-        val sortedPeriods = periods.sortedBy { it.dateIso }
+        val sortedPeriods = periods.filter { !it.isDirectlyRemoved }.sortedBy { it.dateIso }
         val snapshots = sortedPeriods.map { p ->
             BookingPeriodSnapshot(
                 blockKey = p.blockKey,

@@ -132,7 +132,7 @@ fun UnifiedBookingsScreen(
                 }
 
                 items(
-                    items = UnifiedBookingFilter.entries,
+                    items = uiState.availableFilters,
                     key = { it.name }
                 ) { filter ->
                     val isSelected = filter in uiState.selectedFilters

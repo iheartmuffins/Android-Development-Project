@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,11 +21,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -61,13 +66,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -107,9 +115,16 @@ fun DateManagementScreen(
     viewModel: ScheduleViewModel,
     onNavigateBack: () -> Unit,
     onOpenSlotDetails: (String) -> Unit,
+    canManageDayActive: Boolean = true,
+    canManageDayWindows: Boolean = true,
+    canManageDaySlotsConfig: Boolean = true,
+    canManageDayPricing: Boolean = true,
+    canResetDay: Boolean = true,
+    canManageSlots: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.selectedDateUiState.collectAsStateWithLifecycle()
+    val canSaveAnyDayConfig = canManageDayActive || canManageDayWindows || canManageDaySlotsConfig || canManageDayPricing
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showResetDialog by remember { mutableStateOf(false) }
@@ -166,7 +181,7 @@ fun DateManagementScreen(
             )
         },
         bottomBar = {
-            if (uiState.selectedTab == 0) {
+            if (uiState.selectedTab == 0 && canSaveAnyDayConfig) {
                 Surface(
                     tonalElevation = 8.dp,
                     shadowElevation = 8.dp,
@@ -253,11 +268,18 @@ fun DateManagementScreen(
                 DayConfigurationTab(
                     uiState = uiState,
                     viewModel = viewModel,
+                    canManageDayActive = canManageDayActive,
+                    canManageDayWindows = canManageDayWindows,
+                    canManageDaySlotsConfig = canManageDaySlotsConfig,
+                    canManageDayPricing = canManageDayPricing,
+                    canResetDay = canResetDay,
                     onRequestReset = { showResetDialog = true }
                 )
             } else {
                 TimeSlotsTab(
                     uiState = uiState,
+                    canManageSlots = canManageSlots,
+                    canEditDayConfig = canSaveAnyDayConfig,
                     onSwitchToConfigTab = { viewModel.selectTab(0) },
                     onToggleSlot = { slot, enableNow ->
                         if (enableNow) {
@@ -344,6 +366,11 @@ fun DateManagementScreen(
 private fun DayConfigurationTab(
     uiState: SelectedDateUiState,
     viewModel: ScheduleViewModel,
+    canManageDayActive: Boolean,
+    canManageDayWindows: Boolean,
+    canManageDaySlotsConfig: Boolean,
+    canManageDayPricing: Boolean,
+    canResetDay: Boolean,
     onRequestReset: () -> Unit
 ) {
     val effective = uiState.effectiveConfig
@@ -392,7 +419,7 @@ private fun DayConfigurationTab(
                             color = if (hasOverrides) StatusWarning else MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
-                    if (hasOverrides) {
+                    if (hasOverrides && canResetDay) {
                         TextButton(
                             onClick = onRequestReset,
                             modifier = Modifier.testTag("reset_defaults_btn")
@@ -439,6 +466,7 @@ private fun DayConfigurationTab(
                     Switch(
                         checked = uiState.draftIsOpen,
                         onCheckedChange = { viewModel.toggleDraftOpen(it) },
+                        enabled = canManageDayActive,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = StatusActive,
                             checkedTrackColor = StatusActiveContainer
@@ -475,7 +503,8 @@ private fun DayConfigurationTab(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Two-column drafting box
+                    // Two-column drafting box (only shown when permitted to manage operating windows)
+                    if (canManageDayWindows) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -540,6 +569,7 @@ private fun DayConfigurationTab(
                             }
                         }
                     }
+                    }
 
                     if (uiState.windowsError != null) {
                         Spacer(modifier = Modifier.height(6.dp))
@@ -572,14 +602,127 @@ private fun DayConfigurationTab(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            uiState.draftWindows.forEachIndexed { idx, win ->
-                                SingleDateWindowCard(
-                                    index = idx,
-                                    window = win,
-                                    onUpdate = { viewModel.updateDraftWindow(it) },
-                                    onRemove = { viewModel.removeDraftWindow(win.id) }
-                                )
+                        var lastDayWindowCount by remember { mutableIntStateOf(uiState.draftWindows.size) }
+                        val dayWindowPagerState = rememberPagerState(pageCount = { uiState.draftWindows.size })
+                        val dayWindowScope = rememberCoroutineScope()
+
+                        LaunchedEffect(uiState.draftWindows.size) {
+                            if (uiState.draftWindows.size > lastDayWindowCount && uiState.draftWindows.isNotEmpty()) {
+                                dayWindowPagerState.animateScrollToPage(uiState.draftWindows.lastIndex)
+                            } else if (dayWindowPagerState.currentPage >= uiState.draftWindows.size && uiState.draftWindows.isNotEmpty()) {
+                                dayWindowPagerState.scrollToPage(uiState.draftWindows.lastIndex)
+                            }
+                            lastDayWindowCount = uiState.draftWindows.size
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("day_operating_windows_carousel")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Configured Windows",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                dayWindowScope.launch {
+                                                    dayWindowPagerState.animateScrollToPage(
+                                                        (dayWindowPagerState.currentPage - 1).coerceAtLeast(0)
+                                                    )
+                                                }
+                                            },
+                                            enabled = dayWindowPagerState.currentPage > 0,
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .testTag("day_window_carousel_prev_btn")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                contentDescription = "Previous operating window"
+                                            )
+                                        }
+                                        Text(
+                                            text = "${dayWindowPagerState.currentPage + 1} / ${uiState.draftWindows.size}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 4.dp)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                dayWindowScope.launch {
+                                                    dayWindowPagerState.animateScrollToPage(
+                                                        (dayWindowPagerState.currentPage + 1).coerceAtMost(uiState.draftWindows.lastIndex)
+                                                    )
+                                                }
+                                            },
+                                            enabled = dayWindowPagerState.currentPage < uiState.draftWindows.lastIndex,
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .testTag("day_window_carousel_next_btn")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Next operating window"
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalPager(
+                                    state = dayWindowPagerState,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { page ->
+                                    val win = uiState.draftWindows.getOrNull(page) ?: return@HorizontalPager
+                                    SingleDateWindowCard(
+                                        index = page,
+                                        window = win,
+                                        canEdit = canManageDayWindows,
+                                        onUpdate = { viewModel.updateDraftWindow(it) },
+                                        onRemove = { viewModel.removeDraftWindow(win.id) }
+                                    )
+                                }
+
+                                if (uiState.draftWindows.size > 1) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        repeat(uiState.draftWindows.size) { idx ->
+                                            val isCurrent = idx == dayWindowPagerState.currentPage
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(horizontal = 3.dp)
+                                                    .size(if (isCurrent) 8.dp else 6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isCurrent) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.outlineVariant
+                                                        }
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -611,6 +754,7 @@ private fun DayConfigurationTab(
                     OutlinedTextField(
                         value = uiState.draftSlotDurationAmount,
                         onValueChange = { viewModel.updateDraftSlotAmount(it) },
+                        enabled = canManageDaySlotsConfig,
                         label = { Text("Amount *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         isError = uiState.slotDurationError != null,
@@ -623,14 +767,15 @@ private fun DayConfigurationTab(
 
                     var unitExpanded by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(
-                        expanded = unitExpanded,
-                        onExpandedChange = { unitExpanded = it },
+                        expanded = canManageDaySlotsConfig && unitExpanded,
+                        onExpandedChange = { if (canManageDaySlotsConfig) unitExpanded = it },
                         modifier = Modifier.weight(1f)
                     ) {
                         OutlinedTextField(
                             value = uiState.draftSlotDurationUnit,
                             onValueChange = {},
                             readOnly = true,
+                            enabled = canManageDaySlotsConfig,
                             label = { Text("Type") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitExpanded) },
                             modifier = Modifier
@@ -638,7 +783,7 @@ private fun DayConfigurationTab(
                                 .fillMaxWidth()
                         )
                         ExposedDropdownMenu(
-                            expanded = unitExpanded,
+                            expanded = canManageDaySlotsConfig && unitExpanded,
                             onDismissRequest = { unitExpanded = false }
                         ) {
                             listOf("MINUTES", "HOURS").forEach { unit ->
@@ -673,6 +818,7 @@ private fun DayConfigurationTab(
                 OutlinedTextField(
                     value = uiState.draftStartingPrice,
                     onValueChange = { viewModel.updateDraftStartingPrice(it) },
+                    enabled = canManageDayPricing,
                     label = { Text("Starting Price ($currency) *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = uiState.priceError != null,
@@ -703,6 +849,7 @@ private fun DayConfigurationTab(
                     OutlinedTextField(
                         value = uiState.draftMinBid,
                         onValueChange = { viewModel.updateDraftMinBid(it) },
+                        enabled = canManageDayPricing,
                         label = { Text("Private Minimum Bid ($currency)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         isError = uiState.minBidError != null,
@@ -732,6 +879,7 @@ private fun DayConfigurationTab(
 private fun SingleDateWindowCard(
     index: Int,
     window: OperatingWindow,
+    canEdit: Boolean = true,
     onUpdate: (OperatingWindow) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -763,13 +911,15 @@ private fun SingleDateWindowCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Remove window ${index + 1}",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (canEdit) {
+                    IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Remove window ${index + 1}",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -782,20 +932,20 @@ private fun SingleDateWindowCard(
                 TimePickerTriggerField(
                     label = stringResource(R.string.picker_from),
                     timeValue = window.startTime,
-                    onClick = { editingTimeField = "FROM" },
+                    onClick = { if (canEdit) editingTimeField = "FROM" },
                     modifier = Modifier.weight(1f)
                 )
                 TimePickerTriggerField(
                     label = stringResource(R.string.picker_to),
                     timeValue = window.endTime,
-                    onClick = { editingTimeField = "TO" },
+                    onClick = { if (canEdit) editingTimeField = "TO" },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
     }
 
-    if (editingTimeField != null) {
+    if (canEdit && editingTimeField != null) {
         val isFrom = editingTimeField == "FROM"
         TimePickerDialogModal(
             title = if (isFrom) "Update Start Time" else "Update End Time",
@@ -812,6 +962,8 @@ private fun SingleDateWindowCard(
 @Composable
 private fun TimeSlotsTab(
     uiState: SelectedDateUiState,
+    canManageSlots: Boolean = true,
+    canEditDayConfig: Boolean = true,
     onSwitchToConfigTab: () -> Unit,
     onToggleSlot: (GeneratedSlotItem, Boolean) -> Unit,
     onViewSlotDetails: (GeneratedSlotItem) -> Unit
@@ -898,17 +1050,19 @@ private fun TimeSlotsTab(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(20.dp))
-                Button(
-                    onClick = onSwitchToConfigTab,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("empty_slots_open_config_btn")
-                ) {
-                    Icon(imageVector = Icons.Default.Schedule, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Edit Day Configuration")
+                if (canEditDayConfig) {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Button(
+                        onClick = onSwitchToConfigTab,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("empty_slots_open_config_btn")
+                    ) {
+                        Icon(imageVector = Icons.Default.Schedule, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Edit Day Configuration")
+                    }
                 }
             }
         } else {
@@ -925,6 +1079,7 @@ private fun TimeSlotsTab(
                 ) { slot ->
                     TimeSlotRowCard(
                         slot = slot,
+                        canManageSlots = canManageSlots,
                         onToggle = { enabledNow -> onToggleSlot(slot, enabledNow) },
                         onViewDetails = { onViewSlotDetails(slot) }
                     )
@@ -937,6 +1092,7 @@ private fun TimeSlotsTab(
 @Composable
 private fun TimeSlotRowCard(
     slot: GeneratedSlotItem,
+    canManageSlots: Boolean = true,
     onToggle: (Boolean) -> Unit,
     onViewDetails: () -> Unit
 ) {
@@ -983,18 +1139,20 @@ private fun TimeSlotRowCard(
                     )
                 }
 
-                Switch(
-                    checked = slot.isEnabled,
-                    onCheckedChange = onToggle,
-                    enabled = !slot.isEnabled || slot.canToggleOff,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = StatusActive,
-                        checkedTrackColor = StatusActiveContainer
-                    ),
-                    modifier = Modifier
-                        .testTag("slot_toggle_${slot.startTime}")
-                        .semantics { contentDescription = "Toggle slot ${slot.startTime} availability" }
-                )
+                if (canManageSlots) {
+                    Switch(
+                        checked = slot.isEnabled,
+                        onCheckedChange = onToggle,
+                        enabled = !slot.isEnabled || slot.canToggleOff,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = StatusActive,
+                            checkedTrackColor = StatusActiveContainer
+                        ),
+                        modifier = Modifier
+                            .testTag("slot_toggle_${slot.startTime}")
+                            .semantics { contentDescription = "Toggle slot ${slot.startTime} availability" }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))

@@ -100,8 +100,15 @@ sealed class UnifiedBookingListItem {
     }
 }
 
+data class OwnerBookingsAccessScope(
+    val allowedSpaceIds: Set<Long>? = null, // null = unrestricted (Owner or ALL_SPACES)
+    val canViewBids: Boolean = true,
+    val canViewConfirmedBookings: Boolean = true
+)
+
 data class UnifiedBookingsUiState(
     val isOwnerView: Boolean = true,
+    val availableFilters: List<UnifiedBookingFilter> = UnifiedBookingFilter.entries,
     val selectedFilters: Set<UnifiedBookingFilter> = emptySet(),
     val allItems: List<UnifiedBookingListItem> = emptyList(),
     val filteredItems: List<UnifiedBookingListItem> = emptyList(),
@@ -118,19 +125,22 @@ class UnifiedBookingsViewModel(
 
     private val _ownerSelectedFilters = MutableStateFlow<Set<UnifiedBookingFilter>>(emptySet())
     private val _customerSelectedFilters = MutableStateFlow<Set<UnifiedBookingFilter>>(emptySet())
+    private val _ownerAccessScope = MutableStateFlow(OwnerBookingsAccessScope())
 
     val ownerUiState: StateFlow<UnifiedBookingsUiState> = combine(
         bidRepository.observeAllProposalsWithPeriods(),
         bookingRepository.observeAllBookings(),
         spaceRepository.allSpaces,
-        _ownerSelectedFilters
-    ) { proposals, bookings, spaces, selectedFilters ->
+        _ownerSelectedFilters,
+        _ownerAccessScope
+    ) { proposals, bookings, spaces, selectedFilters, accessScope ->
         buildUnifiedState(
             isOwnerView = true,
             proposals = proposals,
             bookings = bookings,
             spaces = spaces,
-            selectedFilters = selectedFilters
+            selectedFilters = selectedFilters,
+            accessScope = accessScope
         )
     }.stateIn(
         scope = viewModelScope,
@@ -149,13 +159,29 @@ class UnifiedBookingsViewModel(
             proposals = proposals,
             bookings = bookings,
             spaces = spaces,
-            selectedFilters = selectedFilters
+            selectedFilters = selectedFilters,
+            accessScope = OwnerBookingsAccessScope()
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = UnifiedBookingsUiState(isOwnerView = false)
     )
+
+    fun updateOwnerAccessScope(
+        allowedSpaceIds: Set<Long>?,
+        canViewBids: Boolean,
+        canViewConfirmedBookings: Boolean
+    ) {
+        val next = OwnerBookingsAccessScope(
+            allowedSpaceIds = allowedSpaceIds,
+            canViewBids = canViewBids,
+            canViewConfirmedBookings = canViewConfirmedBookings
+        )
+        if (_ownerAccessScope.value != next) {
+            _ownerAccessScope.value = next
+        }
+    }
 
     fun toggleFilter(isOwnerView: Boolean, filter: UnifiedBookingFilter) {
         val target = if (isOwnerView) _ownerSelectedFilters else _customerSelectedFilters
@@ -180,61 +206,97 @@ class UnifiedBookingsViewModel(
         proposals: List<BidProposalWithPeriods>,
         bookings: List<ConfirmedBookingEntity>,
         spaces: List<EventSpaceEntity>,
-        selectedFilters: Set<UnifiedBookingFilter>
+        selectedFilters: Set<UnifiedBookingFilter>,
+        accessScope: OwnerBookingsAccessScope
     ): UnifiedBookingsUiState {
         val now = System.currentTimeMillis()
         val spacesById = spaces.associateBy { it.id }
 
+        val allowedIds = if (isOwnerView) accessScope.allowedSpaceIds else null
+        val canViewBids = !isOwnerView || accessScope.canViewBids
+        val canViewConfirmed = !isOwnerView || accessScope.canViewConfirmedBookings
+
         // Deduplicate: once a proposal becomes a ConfirmedBookingEntity, show ONLY the confirmed record
         val confirmedProposalIds = bookings.map { it.proposalId }.toSet()
 
-        val confirmedItems = bookings.map { booking ->
-            UnifiedBookingListItem.ConfirmedItem(
-                booking = booking,
-                space = spacesById[booking.spaceId]
-            )
+        val confirmedItems = if (!canViewConfirmed) {
+            emptyList()
+        } else {
+            bookings
+                .filter { allowedIds == null || it.spaceId in allowedIds }
+                .map { booking ->
+                    UnifiedBookingListItem.ConfirmedItem(
+                        booking = booking,
+                        space = spacesById[booking.spaceId]
+                    )
+                }
         }
 
-        val bidItems = proposals.mapNotNull { item ->
-            if (item.proposal.id in confirmedProposalIds) return@mapNotNull null
+        val bidItems = if (!canViewBids) {
+            emptyList()
+        } else {
+            proposals.mapNotNull { item ->
+                if (item.proposal.id in confirmedProposalIds) return@mapNotNull null
+                if (allowedIds != null && item.proposal.spaceId !in allowedIds) return@mapNotNull null
 
-            val effectiveStatus = BidValidationEngine.effectiveCustomerStatus(item.proposal, now)
-            // Owner inbox hides proposals queued for silent below-minimum auto-rejection
-            if (isOwnerView &&
-                item.proposal.status == BidProposalStatus.PENDING_REVIEW &&
-                item.proposal.autoRejectAtMillis != null
-            ) {
-                return@mapNotNull null
+                val effectiveStatus = BidValidationEngine.effectiveCustomerStatus(item.proposal, now)
+                // Owner inbox hides proposals queued for silent below-minimum auto-rejection
+                if (isOwnerView &&
+                    item.proposal.status == BidProposalStatus.PENDING_REVIEW &&
+                    item.proposal.autoRejectAtMillis != null
+                ) {
+                    return@mapNotNull null
+                }
+
+                UnifiedBookingListItem.BidItem(
+                    item = item,
+                    effectiveStatus = effectiveStatus,
+                    space = spacesById[item.proposal.spaceId]
+                )
             }
-
-            UnifiedBookingListItem.BidItem(
-                item = item,
-                effectiveStatus = effectiveStatus,
-                space = spacesById[item.proposal.spaceId]
-            )
         }
 
         val allItems = (confirmedItems + bidItems).sortedByDescending { it.sortTimestamp }
 
-        val filterCounts = UnifiedBookingFilter.entries.associateWith { filter ->
+        val availableFilters = when {
+            canViewBids && canViewConfirmed -> UnifiedBookingFilter.entries
+            canViewBids -> listOf(
+                UnifiedBookingFilter.NEEDS_ACTION,
+                UnifiedBookingFilter.NEGOTIATING,
+                UnifiedBookingFilter.CLOSED
+            )
+            canViewConfirmed -> listOf(
+                UnifiedBookingFilter.RESERVED,
+                UnifiedBookingFilter.COMPLETED,
+                UnifiedBookingFilter.CLOSED
+            )
+            else -> emptyList()
+        }
+
+        val activeSelectedFilters = selectedFilters.filter { it in availableFilters }.toSet()
+
+        val filterCounts = availableFilters.associateWith { filter ->
             allItems.count { it.matchesFilter(filter, isOwnerView) }
         }
 
-        val filteredItems = if (selectedFilters.isEmpty()) {
+        val filteredItems = if (activeSelectedFilters.isEmpty()) {
             allItems
         } else {
             allItems.filter { item ->
-                selectedFilters.any { filter -> item.matchesFilter(filter, isOwnerView) }
+                activeSelectedFilters.any { filter -> item.matchesFilter(filter, isOwnerView) }
             }
         }
 
-        val hasPendingAutoRejectTimers = proposals.any {
-            it.proposal.status == BidProposalStatus.PENDING_REVIEW && it.proposal.autoRejectAtMillis != null
+        val hasPendingAutoRejectTimers = canViewBids && proposals.any {
+            (allowedIds == null || it.proposal.spaceId in allowedIds) &&
+                it.proposal.status == BidProposalStatus.PENDING_REVIEW &&
+                it.proposal.autoRejectAtMillis != null
         }
 
         return UnifiedBookingsUiState(
             isOwnerView = isOwnerView,
-            selectedFilters = selectedFilters,
+            availableFilters = availableFilters,
+            selectedFilters = activeSelectedFilters,
             allItems = allItems,
             filteredItems = filteredItems,
             filterCounts = filterCounts,

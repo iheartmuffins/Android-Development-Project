@@ -13,10 +13,12 @@ import com.example.data.model.ConfirmedBookingEntity
 import com.example.data.model.ConfirmedBookingStatus
 import com.example.data.model.NegotiationActor
 import com.example.data.model.PayoutStageStatus
+import com.example.data.model.TeamActivityCategory
 import com.example.data.model.UnusabilityClaimEntity
 import com.example.data.model.UnusabilityClaimStatus
 import com.example.data.repository.BidRepository
 import com.example.data.repository.BookingRepository
+import com.example.data.roles.RolePermissionEngine
 import com.example.data.schedule.ScheduleSlotCalculator
 import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -72,6 +74,14 @@ class BookingViewModel(
     private val bookingRepository: BookingRepository,
     private val bidRepository: BidRepository
 ) : ViewModel() {
+
+    var operationalAuditLogger: ((
+        category: String,
+        permissionKey: String,
+        actionTitle: String,
+        actionDetails: String,
+        targetName: String
+    ) -> Unit)? = null
 
     private val _isOwnerView = MutableStateFlow(true)
     private val _selectedFilter = MutableStateFlow(BookingListFilter.ALL)
@@ -282,6 +292,13 @@ class BookingViewModel(
                 )
             )
             _isBusy.value = false
+            operationalAuditLogger?.invoke(
+                TeamActivityCategory.CONFIRMED_BOOKINGS,
+                RolePermissionEngine.CB_MANAGE,
+                "Marked Booking Completed",
+                "Marked reservation \"${booking.activityName}\" at ${booking.spaceNameSnapshot} as Completed.",
+                booking.activityName
+            )
             onDone("Reservation marked Completed.")
         }
     }
@@ -356,6 +373,13 @@ class BookingViewModel(
             // Free schedule slots without altering negotiation history
             bidRepository.updateProposalStatus(booking.proposalId, BidProposalStatus.CANCELLED)
             _isBusy.value = false
+            operationalAuditLogger?.invoke(
+                TeamActivityCategory.CONFIRMED_BOOKINGS,
+                RolePermissionEngine.CB_MANAGE,
+                "Cancelled Confirmed Booking",
+                "Cancelled reservation \"${booking.activityName}\" at ${booking.spaceNameSnapshot}.",
+                booking.activityName
+            )
             onDone("Reservation cancelled by host. Customer notified.")
         }
     }

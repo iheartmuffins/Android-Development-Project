@@ -70,7 +70,7 @@ data class BidProposalEntity(
     val bidderEmail: String = "alex.rivera@example.com",
     val bidderPhone: String = "+1 415 555 0148",
     val ownerContactName: String = "Maya Lin",
-    val ownerContactEmail: String = "maya.lin@venueops.com",
+    val ownerContactEmail: String = "maya.lin@venuebay.com",
     val ownerContactPhone: String = "+1 415 890 2311",
     val ownerContactSharingEnabled: Boolean = false,
     val customerContactSharingEnabled: Boolean = false,
@@ -125,7 +125,11 @@ data class BidPeriodEntity(
     val pendingSlotStartTimesJson: String? = null,
     val pendingSlotCount: Int? = null,
     val pendingOfferAmount: Double? = null,
-    val pendingProposedBy: String? = null
+    val pendingProposedBy: String? = null,
+    val pendingAddOnChangesJson: String = "[]", // JSON list of PendingAddOnAlteration
+    val removedAddOnNoticesJson: String = "[]", // JSON list of RemovedAddOnNotice (read-only notices)
+    val isDirectlyRemoved: Boolean = false,
+    val removedByActor: String? = null
 )
 
 /**

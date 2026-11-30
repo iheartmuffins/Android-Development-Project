@@ -54,7 +54,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.model.HostTypeOptions
 import com.example.ui.components.HelpTooltipButton
 import com.example.ui.components.ProfileAvatar
 import com.example.ui.components.SectionSurfaceCard
@@ -298,35 +297,6 @@ fun ProfileEditScreen(
                             .fillMaxWidth()
                             .testTag("profile_display_name_input")
                     )
-
-                    if (uiState.isOwnerProfile) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Host Type",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            HostTypeOptions.all.forEach { option ->
-                                val selected = uiState.hostType == option
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { viewModel.updateHostType(option) },
-                                    label = { Text(option) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    ),
-                                    modifier = Modifier.testTag("profile_host_type_${option.take(10).lowercase()}")
-                                )
-                            }
-                        }
-                    }
 
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(

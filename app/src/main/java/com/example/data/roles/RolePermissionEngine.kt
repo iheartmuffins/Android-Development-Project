@@ -2,6 +2,7 @@ package com.example.data.roles
 
 import com.example.data.model.SpaceAccessScopeType
 import com.example.data.model.TeamMemberEntity
+import com.example.data.model.TeamMemberStatus
 import com.example.data.model.TeamRoleEntity
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -39,7 +40,7 @@ sealed class RoleDeletionCheck {
 }
 
 /**
- * Pure JVM permission catalog and validation engine implementing VenueOps's locked
+ * Pure JVM permission catalog and validation engine implementing VenueBay's locked
  * Role Management specification (Sections G, H, and I):
  * - Basic vs. Advanced configuration preserving current permissions across mode switches.
  * - Complete-operation view dependencies (Manage actions always include required View access).
@@ -342,6 +343,38 @@ object RolePermissionEngine {
         return if (parsed.isNotEmpty()) parsed else setOfNotNull(member.roleId)
     }
 
+    fun memberDisabledRoleIds(member: TeamMemberEntity): Set<Long> {
+        return parseRoleIds(member.disabledRoleIdsJson)
+    }
+
+    fun isRoleEnabledForMember(member: TeamMemberEntity, roleId: Long): Boolean {
+        return roleId in memberAssignedRoleIds(member) && roleId !in memberDisabledRoleIds(member)
+    }
+
+    fun effectiveAssignedRoleIds(
+        member: TeamMemberEntity,
+        rolesById: Map<Long, TeamRoleEntity>
+    ): Set<Long> {
+        if (member.status != TeamMemberStatus.ACTIVE) return emptySet()
+        val disabledIds = memberDisabledRoleIds(member)
+        return memberAssignedRoleIds(member).filter { roleId ->
+            roleId !in disabledIds && (rolesById[roleId]?.isActive != false)
+        }.toSet()
+    }
+
+    fun effectivePermissionsForMember(
+        member: TeamMemberEntity,
+        rolesById: Map<Long, TeamRoleEntity>
+    ): Set<String> {
+        if (member.status != TeamMemberStatus.ACTIVE) return emptySet()
+        val effectiveRoleIds = effectiveAssignedRoleIds(member, rolesById)
+        if (effectiveRoleIds.isEmpty()) return emptySet()
+        return effectiveRoleIds
+            .mapNotNull { rolesById[it] }
+            .flatMap { parsePermissions(it.permissionsJson) }
+            .toSet()
+    }
+
     fun hashPassword(rawPassword: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val bytes = digest.digest(rawPassword.toByteArray(Charsets.UTF_8))
@@ -442,6 +475,15 @@ object RolePermissionEngine {
             .mapNotNull { rolesById[it]?.name }
             .any { it.contains(trimmed, ignoreCase = true) }
         return liveRoleNamesMatch
+    }
+
+    /**
+     * Scoped person-name-only search used inside Role Details -> People tab.
+     */
+    fun matchesPersonNameOnly(member: TeamMemberEntity, query: String): Boolean {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return true
+        return member.fullName.contains(trimmed, ignoreCase = true)
     }
 
     /**

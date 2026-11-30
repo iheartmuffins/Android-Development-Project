@@ -71,7 +71,7 @@ data class ConfirmedBookingEntity(
     val bidderEmail: String = "alex.rivera@example.com",
     val bidderPhone: String = "+1 415 555 0148",
     val ownerContactName: String = "Maya Lin",
-    val ownerContactEmail: String = "maya.lin@venueops.com",
+    val ownerContactEmail: String = "maya.lin@venuebay.com",
     val ownerContactPhone: String = "+1 415 890 2311",
     val ownerContactSharingEnabled: Boolean = false,
     val customerContactSharingEnabled: Boolean = false,

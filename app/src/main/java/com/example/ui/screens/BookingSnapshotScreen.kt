@@ -86,6 +86,7 @@ fun BookingSnapshotScreen(
     viewModel: BookingViewModel,
     onNavigateBack: () -> Unit,
     onOpenNegotiationHistory: (proposalId: Long, title: String) -> Unit,
+    canManageBookings: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.bookingDetailUiState.collectAsStateWithLifecycle()
@@ -447,6 +448,7 @@ fun BookingSnapshotScreen(
             // 5. Post-Confirmation Actions (Simple Complete-Booking Cancellation)
             if (ConfirmedBookingStatus.isActive(booking.status)) {
                 item {
+                if (!uiState.isOwnerView || canManageBookings) {
                     SectionSurfaceCard(title = "POST-CONFIRMATION ACTIONS") {
                         Text(
                             text = "Cancelling releases the reserved time slots back to available and logs the cancellation separately without rewriting the agreed snapshot.",
@@ -481,6 +483,7 @@ fun BookingSnapshotScreen(
                             )
                         }
                     }
+                }
                 }
             }
 

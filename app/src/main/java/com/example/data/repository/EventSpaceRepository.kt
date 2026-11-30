@@ -105,6 +105,8 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
                     "Kitchen" to "Commercial Catering Preparation Station"
                 ),
                 address = "1400 Grand Boulevard, Financial District, San Francisco",
+                latitude = 37.7946,
+                longitude = -122.3999,
                 operatingWindowsJson = sampleBallroomWindows,
                 slotDurationAmount = 60,
                 slotDurationUnit = "MINUTES",
@@ -183,6 +185,8 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
                     "Audio/Visual" to "Weatherproof PA Sound System & Wireless Mic"
                 ),
                 address = "880 Bayfront Terrace, Marina District, San Francisco",
+                latitude = 37.8044,
+                longitude = -122.4368,
                 operatingWindowsJson = sampleStudioWindows,
                 slotDurationAmount = 60,
                 slotDurationUnit = "MINUTES",

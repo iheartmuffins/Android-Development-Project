@@ -1,13 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,30 +20,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EventAvailable
-import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -53,8 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,40 +60,36 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.bidding.IncomingDecision
-import com.example.data.bidding.NegotiationEngine
 import com.example.data.bidding.StagedBlockResponse
 import com.example.data.model.AddOnJsonCodec
 import com.example.data.model.BidPeriodEntity
 import com.example.data.model.BidProposalEntity
 import com.example.data.model.BidProposalStatus
+import com.example.data.model.NegotiationChangeJsonCodec
+import com.example.data.model.NegotiationChangeKeys
+import com.example.data.model.PeriodAddOnChangeType
 import com.example.data.model.PeriodPendingChangeType
+import com.example.data.model.CustomQuestionAnswerSnapshot
 import com.example.data.schedule.ScheduleSlotCalculator
 import com.example.ui.components.ContactInformationSharingCard
 import com.example.ui.components.HelpTooltipButton
-import com.example.ui.components.ReadOnlyCustomQuestionAnswersCard
-import com.example.ui.components.ReadOnlyPeriodAddOnsList
+import com.example.ui.components.NegotiablePeriodCard
 import com.example.ui.components.SectionSurfaceCard
 import com.example.ui.components.StatusBadgePill
 import com.example.ui.negotiation.NegotiationViewModel
 import com.example.ui.negotiation.ProposalReviewUiState
 import com.example.ui.theme.StatusActive
-import com.example.ui.theme.StatusActiveContainer
-import com.example.ui.theme.StatusError
-import com.example.ui.theme.StatusErrorContainer
 import com.example.ui.theme.StatusNegotiation
-import com.example.ui.theme.StatusNegotiationContainer
 import com.example.ui.theme.StatusWarning
-import com.example.ui.theme.StatusWarningContainer
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -112,17 +99,21 @@ fun ProposalReviewScreen(
     viewModel: NegotiationViewModel,
     onNavigateBack: () -> Unit,
     onOpenBlockHistory: (blockKey: String?, title: String) -> Unit,
+    onOpenAlterPeriod: () -> Unit,
     onOpenFinalReview: () -> Unit,
     onOpenConfirmedBooking: (proposalId: Long) -> Unit = {},
+    canManageBids: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.reviewUiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showConfirmEndDialog by remember { mutableStateOf(false) }
+    var supportingInfoExpanded by remember { mutableStateOf(false) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val proposal = uiState.proposal
+    val canActOnBids = !uiState.isOwnerView || canManageBids
 
     BackHandler {
         onNavigateBack()
@@ -208,13 +199,18 @@ fun ProposalReviewScreen(
             )
         },
         bottomBar = {
-            if (proposal != null) {
+            if (proposal != null && canActOnBids) {
                 ProposalReviewBottomBar(
                     uiState = uiState,
                     proposal = proposal,
                     onRequestEndProposal = { showConfirmEndDialog = true },
                     onSubmitNegotiation = {
                         viewModel.submitNegotiationResponse { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        }
+                    },
+                    onReopenNegotiation = {
+                        viewModel.reopenNegotiationFromTermsAgreed { msg ->
                             scope.launch { snackbarHostState.showSnackbar(msg) }
                         }
                     },
@@ -230,6 +226,9 @@ fun ProposalReviewScreen(
         val customAnswers = remember(proposal.customQuestionAnswersJson) {
             AddOnJsonCodec.parseQuestionAnswers(proposal.customQuestionAnswersJson)
         }
+        val activePeriodsCount = remember(uiState.periods) {
+            uiState.periods.count { !it.isDirectlyRemoved }
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -244,7 +243,7 @@ fun ProposalReviewScreen(
                 StateMorphingProposalHeader(
                     proposal = proposal,
                     isOwnerView = uiState.isOwnerView,
-                    isMyTurn = uiState.isMyTurnToNegotiate,
+                    isMyTurn = canActOnBids && uiState.isMyTurnToNegotiate,
                     nowMillis = nowMillis,
                     onOpenFinalReview = onOpenFinalReview
                 )
@@ -270,8 +269,8 @@ fun ProposalReviewScreen(
                 item {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = StatusErrorContainer,
-                        border = BorderStroke(1.dp, StatusError.copy(alpha = 0.4f)),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("proposal_review_error_banner")
@@ -280,7 +279,7 @@ fun ProposalReviewScreen(
                             text = uiState.actionError!!,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = StatusError,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
@@ -290,7 +289,7 @@ fun ProposalReviewScreen(
             // Negotiable Booking Period Blocks
             item {
                 Text(
-                    text = "BOOKING PERIODS (${uiState.periods.size})",
+                    text = "BOOKING PERIODS ($activePeriodsCount)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -300,14 +299,30 @@ fun ProposalReviewScreen(
             items(uiState.periods, key = { it.blockKey }) { period ->
                 NegotiablePeriodCard(
                     period = period,
+                    spaceName = proposal.spaceNameSnapshot,
                     currency = proposal.currency,
-                    canEditThisTurn = uiState.isMyTurnToNegotiate &&
+                    canEditThisTurn = canActOnBids && uiState.isMyTurnToNegotiate &&
                         proposal.status != BidProposalStatus.TERMS_AGREED,
-                    canProposeRemove = uiState.periods.size > 1,
+                    isInitialReview = uiState.isInitialPendingReview,
+                    canProposeRemove = activePeriodsCount > 1,
                     currentActor = uiState.currentActor,
                     staged = uiState.stagedByBlockKey[period.blockKey] ?: StagedBlockResponse(),
-                    onIncomingDecision = { viewModel.stageIncomingDecision(period.blockKey, it) },
-                    onAlterClick = { viewModel.openAlterationSheet(period) },
+                    onToggleInitialDecision = { decision ->
+                        viewModel.toggleInitialPeriodDecision(period.blockKey, decision)
+                    },
+                    onToggleItemDecision = { itemKey, decision ->
+                        viewModel.toggleIncomingItemDecision(period.blockKey, itemKey, decision)
+                    },
+                    onToggleBulkDecision = { decision, keys ->
+                        viewModel.toggleBulkIncomingDecision(period.blockKey, decision, keys)
+                    },
+                    onEditClick = { focusedItemKey ->
+                        viewModel.openAlterationSheet(period, focusedItemKey)
+                        onOpenAlterPeriod()
+                    },
+                    onUndoCounterItem = { itemKey ->
+                        viewModel.undoStagedCounterItem(period.blockKey, itemKey)
+                    },
                     onToggleProposeRemove = { viewModel.stageProposeRemove(period.blockKey) },
                     onClearCounter = { viewModel.clearStagedCounter(period.blockKey) },
                     onViewHistory = {
@@ -319,63 +334,23 @@ fun ProposalReviewScreen(
                 )
             }
 
-            // Supporting Customer Information (Read-only per spec)
+            // Collapsible Supporting Customer Information (Read-only)
             item {
-                SectionSurfaceCard(title = "INTENDED USE (SUPPORTING INFO)") {
-                    Text(
-                        text = "${proposal.activityName} (${proposal.activityType})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = proposal.plannedUseDescription,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (proposal.expectedAttendees != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Expected attendees: ${proposal.expectedAttendees}",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    if (proposal.setupEquipmentNotes.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Setup / Equipment: ${proposal.setupEquipmentNotes}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Current Total Offer",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${proposal.currency} ${String.format(Locale.US, "%.2f", proposal.totalOfferAmount)}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                CollapsibleSupportingInfoCard(
+                    proposal = proposal,
+                    customAnswers = customAnswers,
+                    expanded = supportingInfoExpanded,
+                    onToggleExpanded = { supportingInfoExpanded = !supportingInfoExpanded }
+                )
             }
 
-            // Provider-Defined Additional Question Answers (Strictly Read-Only during Negotiation)
-            if (customAnswers.isNotEmpty()) {
-                item {
-                    ReadOnlyCustomQuestionAnswersCard(answers = customAnswers)
-                }
+            // Itemized Price Breakdown / Ledger showing exact source of every dollar
+            item {
+                ProposalPriceLedgerCard(
+                    proposal = proposal,
+                    periods = uiState.periods,
+                    stagedByBlockKey = uiState.stagedByBlockKey
+                )
             }
 
             // Enable Contact Information Section & Toggle (Owner & Customer)
@@ -414,35 +389,22 @@ fun ProposalReviewScreen(
         }
     }
 
-    // Inline Alteration Bottom Sheet (DatePicker + Live Slot Chips + Offer Price)
-    if (uiState.alterationDraft != null && proposal != null) {
-        AlterPeriodBottomSheet(
-            uiState = uiState,
-            currency = proposal.currency,
-            onDismiss = { viewModel.dismissAlterationSheet() },
-            onDateSelected = { viewModel.updateAlterationDate(it) },
-            onSlotTapped = { viewModel.onAlterationSlotTapped(it) },
-            onOfferChanged = { viewModel.updateAlterationOffer(it) },
-            onConfirmDraft = { viewModel.confirmAlterationDraft() }
-        )
-    }
-
     if (showConfirmEndDialog && proposal != null) {
         val isOwner = uiState.isOwnerView
         AlertDialog(
             onDismissRequest = { showConfirmEndDialog = false },
             title = {
                 Text(
-                    text = if (isOwner) "Reject Entire Proposal?" else "Cancel Entire Bid?",
+                    text = if (isOwner) "Reject Entire Bid?" else "Cancel Entire Bid?",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     text = if (isOwner) {
-                        "This rejects the complete proposal across all booking periods and notifies the customer."
+                        "This rejects the complete bid across all booking periods and notifies the customer."
                     } else {
-                        "This withdraws your complete proposal across all booking periods."
+                        "This withdraws your complete bid across all booking periods."
                     }
                 )
             },
@@ -470,6 +432,329 @@ fun ProposalReviewScreen(
                     Text("Keep Reviewing")
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun CollapsibleSupportingInfoCard(
+    proposal: BidProposalEntity,
+    customAnswers: List<CustomQuestionAnswerSnapshot>,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("supporting_info_card")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onToggleExpanded)
+                    .padding(16.dp)
+                    .testTag("supporting_info_toggle"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "INTENDED USE (SUPPORTING INFO)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${proposal.activityName} (${proposal.activityType})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse supporting info" else "Expand supporting info",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        text = proposal.plannedUseDescription,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (proposal.expectedAttendees != null) {
+                        Text(
+                            text = "Expected attendees: ${proposal.expectedAttendees}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (proposal.setupEquipmentNotes.isNotBlank()) {
+                        Text(
+                            text = "Setup / Equipment: ${proposal.setupEquipmentNotes}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (customAnswers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "ADDITIONAL QUESTIONS",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        customAnswers.forEach { qa ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = qa.questionText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = qa.formattedAnswer(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Itemized Price Breakdown / Ledger showing exact source of every dollar across
+ * all booking periods (Main Space + each attached Additional Event Space, Facility, & Service)
+ * plus Current Total Offer and Proposed Total when edits are active.
+ */
+@Composable
+private fun ProposalPriceLedgerCard(
+    proposal: BidProposalEntity,
+    periods: List<BidPeriodEntity>,
+    stagedByBlockKey: Map<String, StagedBlockResponse>
+) {
+    val currency = proposal.currency
+
+    // Calculate current active total and proposed total (including pending/staged price adjustments)
+    var computedCurrentTotal = 0.0
+    var computedProposedTotal = 0.0
+    var hasAnyPriceAdjustment = false
+
+    periods.forEach { period ->
+        if (!period.isDirectlyRemoved) {
+            val staged = stagedByBlockKey[period.blockKey]
+            val attachedAddOns = AddOnJsonCodec.parsePeriodAddOns(period.attachedAddOnsJson)
+            val pendingAddOnsByKey = NegotiationChangeJsonCodec
+                .parsePendingAddOnChanges(period.pendingAddOnChangesJson)
+                .associateBy { it.addOnKey }
+            val stagedAddOnsByKey = staged?.counterAddOnChanges
+                ?.associateBy { it.addOnKey }
+                .orEmpty()
+
+            computedCurrentTotal += period.offerAmount
+            attachedAddOns.forEach { computedCurrentTotal += it.offerAmount }
+
+            val periodBeingRemoved = staged?.counterChangeType == PeriodPendingChangeType.REMOVE ||
+                staged?.initialDecision == IncomingDecision.REJECT ||
+                period.pendingChangeType == PeriodPendingChangeType.REMOVE
+            if (periodBeingRemoved) {
+                hasAnyPriceAdjustment = true
+            } else {
+                val effectiveMain = staged?.counterOfferAmount ?: period.pendingOfferAmount ?: period.offerAmount
+                if (abs(effectiveMain - period.offerAmount) > 0.005) {
+                    hasAnyPriceAdjustment = true
+                }
+                computedProposedTotal += effectiveMain
+
+                attachedAddOns.forEach { addOn ->
+                    val key = NegotiationChangeKeys.addOnIdentityKey(addOn.addOnType, addOn.targetId)
+                    val stagedAddOn = stagedAddOnsByKey[key]
+                    val pendingAddOn = pendingAddOnsByKey[key]
+                    val isRemoved = stagedAddOn?.changeType == PeriodAddOnChangeType.REMOVE ||
+                        (stagedAddOn == null && pendingAddOn?.changeType == PeriodAddOnChangeType.REMOVE)
+                    if (isRemoved) {
+                        hasAnyPriceAdjustment = true
+                    } else {
+                        val effectiveAddOn = stagedAddOn?.proposedOfferAmount
+                            ?: pendingAddOn?.proposedOfferAmount
+                            ?: addOn.offerAmount
+                        if (abs(effectiveAddOn - addOn.offerAmount) > 0.005) {
+                            hasAnyPriceAdjustment = true
+                        }
+                        computedProposedTotal += effectiveAddOn
+                    }
+                }
+
+                // Include newly proposed additions (staged overrides pending for the same addOnKey)
+                val attachedKeys = attachedAddOns
+                    .map { NegotiationChangeKeys.addOnIdentityKey(it.addOnType, it.targetId) }
+                    .toSet()
+                val mergedAdditions = linkedMapOf<String, Double>()
+                pendingAddOnsByKey.values
+                    .filter { it.changeType == PeriodAddOnChangeType.ADD && it.addOnKey !in attachedKeys }
+                    .forEach { add -> mergedAdditions[add.addOnKey] = add.proposedOfferAmount ?: 0.0 }
+                stagedAddOnsByKey.values
+                    .filter { it.changeType == PeriodAddOnChangeType.ADD && it.addOnKey !in attachedKeys }
+                    .forEach { add -> mergedAdditions[add.addOnKey] = add.proposedOfferAmount ?: 0.0 }
+                if (mergedAdditions.isNotEmpty()) {
+                    hasAnyPriceAdjustment = true
+                    mergedAdditions.values.forEach { computedProposedTotal += it }
+                }
+            }
+        }
+    }
+
+    SectionSurfaceCard(
+        title = "PRICE BREAKDOWN (LEDGER)",
+        modifier = Modifier.testTag("proposal_price_ledger_card")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            periods.forEachIndexed { index, period ->
+                val attachedAddOns = remember(period.attachedAddOnsJson) {
+                    AddOnJsonCodec.parsePeriodAddOns(period.attachedAddOnsJson)
+                }
+
+                if (index > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "${ScheduleSlotCalculator.formatFullDateDisplay(period.dateIso)} • ${period.startTime}–${period.endTime}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (period.isDirectlyRemoved) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        textDecoration = if (period.isDirectlyRemoved) TextDecoration.LineThrough else TextDecoration.None
+                    )
+
+                    if (period.isDirectlyRemoved) {
+                        LedgerLineRow(
+                            label = "Removed period",
+                            amountText = "$currency 0.00",
+                            muted = true
+                        )
+                    } else {
+                        LedgerLineRow(
+                            label = "${proposal.spaceNameSnapshot} (Main Space)",
+                            amountText = "$currency ${String.format(Locale.US, "%.2f", period.offerAmount)}"
+                        )
+                        attachedAddOns.forEach { addOn ->
+                            val amountLabel = if (addOn.offerAmount <= 0.005) {
+                                "Included"
+                            } else {
+                                "$currency ${String.format(Locale.US, "%.2f", addOn.offerAmount)}"
+                            }
+                            LedgerLineRow(
+                                label = "${addOn.nameSnapshot} (${addOn.categoryLabel})",
+                                amountText = amountLabel
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Current Total Offer",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$currency ${String.format(Locale.US, "%.2f", computedCurrentTotal)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (hasAnyPriceAdjustment && abs(computedProposedTotal - computedCurrentTotal) > 0.005) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Proposed Total (with edits)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "$currency ${String.format(Locale.US, "%.2f", computedProposedTotal)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusNegotiation
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LedgerLineRow(
+    label: String,
+    amountText: String,
+    muted: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(0.68f)
+        )
+        Text(
+            text = amountText,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.32f)
         )
     }
 }
@@ -546,15 +831,15 @@ private fun StateMorphingProposalHeader(
                 }
                 proposal.status == BidProposalStatus.TERMS_AGREED -> {
                     if (isOwnerView) {
-                        "All negotiation terms are mutually agreed. Proceed to Final Review to verify accuracy and open the confirmation gate."
+                        "All negotiation terms are mutually agreed. Proceed to Final Review to verify accuracy, or tap Back to Edit to adjust terms first."
                     } else {
                         "All negotiation terms are agreed. Waiting for the owner to verify Final Review and open the confirmation gate."
                     }
                 }
                 isMyTurn ->
-                    "Your turn: Stage Accept/Reject on any proposed changes or propose counter-alterations, then submit your response."
+                    "Your turn: Toggle Accept (✓), Reject (✕), or Edit on each proposed change, then send your response."
                 else ->
-                    "Waiting for the other party to review Version #${proposal.currentVersion}."
+                    "Waiting for the other party to review Version #${proposal.currentVersion}. Edits are locked until they respond."
             }
 
             Text(
@@ -590,266 +875,12 @@ private fun StateMorphingProposalHeader(
 }
 
 @Composable
-private fun NegotiablePeriodCard(
-    period: BidPeriodEntity,
-    currency: String,
-    canEditThisTurn: Boolean,
-    canProposeRemove: Boolean,
-    currentActor: String,
-    staged: StagedBlockResponse,
-    onIncomingDecision: (IncomingDecision) -> Unit,
-    onAlterClick: () -> Unit,
-    onToggleProposeRemove: () -> Unit,
-    onClearCounter: () -> Unit,
-    onViewHistory: () -> Unit
-) {
-    val hasIncoming = NegotiationEngine.hasIncomingPendingChange(period, currentActor)
-    val hasMySentPending = period.pendingChangeType != PeriodPendingChangeType.NONE &&
-        period.pendingProposedBy == currentActor
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = if (hasIncoming || staged.counterChangeType != PeriodPendingChangeType.NONE) 1.5.dp else 1.dp,
-            color = if (hasIncoming || staged.counterChangeType != PeriodPendingChangeType.NONE) {
-                StatusNegotiation.copy(alpha = 0.65f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            }
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("negotiable_period_card_${period.blockKey}")
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = ScheduleSlotCalculator.formatFullDateDisplay(period.dateIso),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${period.startTime} – ${period.endTime} (${period.slotCount} ${if (period.slotCount == 1) "slot" else "slots"})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = "$currency ${String.format(Locale.US, "%.2f", period.offerAmount)}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            val attachedAddOns = remember(period.attachedAddOnsJson) {
-                AddOnJsonCodec.parsePeriodAddOns(period.attachedAddOnsJson)
-            }
-            if (attachedAddOns.isNotEmpty()) {
-                ReadOnlyPeriodAddOnsList(
-                    addOns = attachedAddOns,
-                    currency = currency
-                )
-            }
-
-            // Incoming alteration/removal banner awaiting staged Accept or Reject
-            if (hasIncoming) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = StatusNegotiationContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val proposer = if (period.pendingProposedBy == "OWNER") "Owner" else "Customer"
-                        if (period.pendingChangeType == PeriodPendingChangeType.REMOVE) {
-                            Text(
-                                text = "$proposer proposed removing this booking period",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = StatusNegotiation
-                            )
-                        } else {
-                            Text(
-                                text = "$proposer proposed alteration:",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = StatusNegotiation
-                            )
-                            Text(
-                                text = "${period.pendingDateIso ?: period.dateIso} • ${period.pendingStartTime ?: period.startTime}–${period.pendingEndTime ?: period.endTime} • $currency ${String.format(Locale.US, "%.2f", period.pendingOfferAmount ?: period.offerAmount)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        if (canEditThisTurn) {
-                            // 1/2-width buttons -> Words ONLY
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val acceptSelected = staged.incomingDecision == IncomingDecision.ACCEPT
-                                val rejectSelected = staged.incomingDecision == IncomingDecision.REJECT
-                                Button(
-                                    onClick = { onIncomingDecision(IncomingDecision.ACCEPT) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (acceptSelected) StatusActive else MaterialTheme.colorScheme.surface,
-                                        contentColor = if (acceptSelected) MaterialTheme.colorScheme.onPrimary else StatusActive
-                                    ),
-                                    border = BorderStroke(1.dp, StatusActive),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .testTag("stage_accept_${period.blockKey}")
-                                ) {
-                                    Text(
-                                        text = if (acceptSelected) "Accepted" else "Accept",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Button(
-                                    onClick = { onIncomingDecision(IncomingDecision.REJECT) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (rejectSelected) StatusError else MaterialTheme.colorScheme.surface,
-                                        contentColor = if (rejectSelected) MaterialTheme.colorScheme.onError else StatusError
-                                    ),
-                                    border = BorderStroke(1.dp, StatusError),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .testTag("stage_reject_${period.blockKey}")
-                                ) {
-                                    Text(
-                                        text = if (rejectSelected) "Rejected" else "Reject",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (hasMySentPending) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = StatusWarningContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (period.pendingChangeType == PeriodPendingChangeType.REMOVE) {
-                            "Awaiting counterparty decision on your proposed removal."
-                        } else {
-                            "Your proposed alteration (${period.pendingDateIso} ${period.pendingStartTime}–${period.pendingEndTime} • $currency ${String.format(Locale.US, "%.2f", period.pendingOfferAmount ?: period.offerAmount)}) is awaiting review."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusWarning,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-            }
-
-            // Local unsubmitted counter-draft indicator
-            if (staged.counterChangeType != PeriodPendingChangeType.NONE) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (staged.counterChangeType == PeriodPendingChangeType.REMOVE) {
-                                "Draft: Propose removing this period"
-                            } else {
-                                "Draft alteration: ${staged.counterDateIso} ${staged.counterStartTime}–${staged.counterEndTime} • $currency ${String.format(Locale.US, "%.2f", staged.counterOfferAmount ?: period.offerAmount)}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = onClearCounter) {
-                            Text("Undo")
-                        }
-                    }
-                }
-            }
-
-            // Action row: 1/3 or 1/2-width buttons -> Text words ONLY
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onViewHistory,
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .testTag("view_history_btn_${period.blockKey}")
-                ) {
-                    Text("History", maxLines = 1, softWrap = false)
-                }
-                if (canEditThisTurn) {
-                    OutlinedButton(
-                        onClick = onAlterClick,
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .testTag("alter_period_btn_${period.blockKey}")
-                    ) {
-                        Text("Alter", maxLines = 1, softWrap = false)
-                    }
-                    if (canProposeRemove) {
-                        OutlinedButton(
-                            onClick = onToggleProposeRemove,
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .testTag("remove_period_btn_${period.blockKey}")
-                        ) {
-                            Text(
-                                text = if (staged.counterChangeType == PeriodPendingChangeType.REMOVE) "Keep" else "Remove",
-                                color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ProposalReviewBottomBar(
     uiState: ProposalReviewUiState,
     proposal: BidProposalEntity,
     onRequestEndProposal: () -> Unit,
     onSubmitNegotiation: () -> Unit,
+    onReopenNegotiation: () -> Unit,
     onOpenFinalReview: () -> Unit
 ) {
     if (BidProposalStatus.isTerminalClosed(proposal.status) ||
@@ -874,21 +905,45 @@ private fun ProposalReviewBottomBar(
         ) {
             when {
                 proposal.status == BidProposalStatus.TERMS_AGREED && uiState.isOwnerView -> {
-                    // Full-width primary button -> Icon + descriptive words
-                    Button(
-                        onClick = onOpenFinalReview,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("proceed_final_review_btn")
+                    // 1/2-width paired buttons -> Words ONLY
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.FactCheck,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Proceed to Final Review", fontWeight = FontWeight.Bold)
+                        OutlinedButton(
+                            onClick = onReopenNegotiation,
+                            enabled = !uiState.isBusy,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(0.44f)
+                                .height(48.dp)
+                                .testTag("reopen_negotiation_btn")
+                        ) {
+                            Text(
+                                text = "Back to Edit",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = onOpenFinalReview,
+                            enabled = !uiState.isBusy,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(0.56f)
+                                .height(48.dp)
+                                .testTag("proceed_final_review_btn")
+                        ) {
+                            Text(
+                                text = "Final Review",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 isGateOpen && !uiState.isOwnerView -> {
@@ -909,46 +964,77 @@ private fun ProposalReviewBottomBar(
                     }
                 }
                 uiState.isMyTurnToNegotiate && proposal.status != BidProposalStatus.TERMS_AGREED -> {
-                    // 1/2-width buttons -> Words ONLY
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        OutlinedButton(
+                    if (uiState.allInitialPeriodsRejected) {
+                        // Full-width button when every Version #1 period is rejected -> Icon + descriptive words
+                        Button(
                             onClick = onRequestEndProposal,
                             enabled = !uiState.isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("end_proposal_btn")
-                        ) {
-                            Text(
-                                text = if (uiState.isOwnerView) "Reject Bid" else "Cancel Bid",
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Button(
-                            onClick = onSubmitNegotiation,
-                            enabled = !uiState.isBusy,
-                            modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("submit_negotiation_btn")
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = when {
-                                    uiState.hasAnyStagedCounter -> "Send Alteration"
-                                    uiState.isOwnerView -> "Accept Terms"
-                                    else -> "Accept All"
-                                },
+                                text = "Reject Entire Bid",
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    } else {
+                        // 1/2-width buttons -> Words ONLY
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onRequestEndProposal,
+                                enabled = !uiState.isBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("end_proposal_btn")
+                            ) {
+                                Text(
+                                    text = if (uiState.isOwnerView) "Reject Bid" else "Cancel Bid",
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Button(
+                                onClick = onSubmitNegotiation,
+                                enabled = !uiState.isBusy && uiState.canSubmitPrimaryAction,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("submit_negotiation_btn")
+                            ) {
+                                Text(
+                                    text = if (uiState.isSendProposalMode) {
+                                        "Send Proposal"
+                                    } else {
+                                        "Accept Terms"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
                 else -> {
-                    // Waiting on counterparty: allow whole-proposal reject/cancel
+                    // Turn-locked mid-review: waiting on counterparty (only full bid cancel/reject allowed)
                     OutlinedButton(
                         onClick = onRequestEndProposal,
                         enabled = !uiState.isBusy,
@@ -958,207 +1044,13 @@ private fun ProposalReviewBottomBar(
                             .testTag("waiting_end_proposal_btn")
                     ) {
                         Text(
-                            text = if (uiState.isOwnerView) "Reject Entire Proposal" else "Cancel Entire Bid",
+                            text = if (uiState.isOwnerView) "Reject Entire Bid" else "Cancel Entire Bid",
                             color = MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun AlterPeriodBottomSheet(
-    uiState: ProposalReviewUiState,
-    currency: String,
-    onDismiss: () -> Unit,
-    onDateSelected: (String) -> Unit,
-    onSlotTapped: (String) -> Unit,
-    onOfferChanged: (String) -> Unit,
-    onConfirmDraft: () -> Unit
-) {
-    val draft = uiState.alterationDraft ?: return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var showDatePicker by remember { mutableStateOf(false) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Propose Period Alteration",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { showDatePicker = true }
-                    .testTag("alter_date_picker_trigger")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Proposed Date",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = ScheduleSlotCalculator.formatFullDateDisplay(draft.dateIso),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Default.CalendarMonth,
-                        contentDescription = "Pick date",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            if (uiState.alterationAvailableSlots.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = uiState.alterationDateBlockedReason
-                            ?: "No available time slots on this date. Pick another date.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            } else {
-                Text(
-                    text = "Tap time slots to toggle on or off:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    uiState.alterationAvailableSlots.forEach { slot ->
-                        val isSelected = slot.startTime in draft.selectedSlotStartTimes
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSlotTapped(slot.startTime) },
-                            label = {
-                                Text(
-                                    text = "${slot.startTime}–${slot.endTime}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            leadingIcon = null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier.testTag("alter_slot_chip_${slot.startTime}")
-                        )
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = draft.offerText,
-                onValueChange = onOfferChanged,
-                label = { Text("Proposed Period Offer ($currency)") },
-                prefix = { Text("$currency ") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("alter_offer_input")
-            )
-
-            if (draft.error != null) {
-                Text(
-                    text = draft.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            // 1/2-width buttons -> Words ONLY
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text("Cancel")
-                }
-                Button(
-                    onClick = onConfirmDraft,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("stage_alteration_confirm_btn")
-                ) {
-                    Text("Stage Change")
-                }
-            }
-        }
-    }
-
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState()
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { millis ->
-                            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                                timeZone = TimeZone.getTimeZone("UTC")
-                            }
-                            onDateSelected(fmt.format(Date(millis)))
-                        }
-                        showDatePicker = false
-                    }
-                ) {
-                    Text(stringResource(R.string.picker_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text(stringResource(R.string.picker_cancel))
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
         }
     }
 }

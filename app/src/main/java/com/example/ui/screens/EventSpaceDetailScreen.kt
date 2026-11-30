@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -47,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -60,8 +64,10 @@ import com.example.data.model.EventSpaceEntity
 import com.example.data.model.OperatingWindow
 import com.example.ui.components.HelpTooltipButton
 import com.example.ui.components.SectionSurfaceCard
+import com.example.ui.components.SpecificationsTable
 import com.example.ui.components.StatusBadgePill
 import com.example.ui.components.VenuePhotoCarousel
+import com.example.ui.location.VenueLocationHelper
 import com.example.ui.theme.StatusActive
 import com.example.ui.theme.StatusActiveContainer
 import com.example.ui.theme.StatusDisabled
@@ -86,6 +92,10 @@ fun EventSpaceDetailScreen(
     onAlterFacility: (CatalogueItemEntity) -> Unit = {},
     onDeleteFacility: (CatalogueItemEntity) -> Unit = {},
     onAddFacility: () -> Unit = {},
+    canEditSpace: Boolean = true,
+    canDisableSpace: Boolean = true,
+    canManageFacilities: Boolean = true,
+    canManageServices: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -143,12 +153,14 @@ fun EventSpaceDetailScreen(
                         body = stringResource(R.string.help_space_detail_body),
                         testTag = "detail_help_btn"
                     )
-                    // Small TopAppBar button -> Icon only
-                    IconButton(
-                        onClick = onEditSpace,
-                        modifier = Modifier.testTag("detail_edit_btn")
-                    ) {
-                        Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit Event Space")
+                    if (canEditSpace) {
+                        // Small TopAppBar button -> Icon only
+                        IconButton(
+                            onClick = onEditSpace,
+                            modifier = Modifier.testTag("detail_edit_btn")
+                        ) {
+                            Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit Event Space")
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -157,38 +169,40 @@ fun EventSpaceDetailScreen(
             )
         },
         bottomBar = {
-            Surface(
-                tonalElevation = 8.dp,
-                shadowElevation = 8.dp,
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+            if (canEditSpace) {
+                Surface(
+                    tonalElevation = 8.dp,
+                    shadowElevation = 8.dp,
+                    color = MaterialTheme.colorScheme.surface
                 ) {
-                    // Full-width row button -> Icon + descriptive words
-                    Button(
-                        onClick = onEditSpace,
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("detail_bottom_edit_btn"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        )
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Edit Event Space",
-                            fontWeight = FontWeight.Bold
-                        )
+                        // Full-width row button -> Icon + descriptive words
+                        Button(
+                            onClick = onEditSpace,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("detail_bottom_edit_btn"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Edit Event Space",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -230,39 +244,41 @@ fun EventSpaceDetailScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isActive) StatusActive else StatusDisabled
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Switch(
-                                checked = isActive,
-                                onCheckedChange = { activeNow ->
-                                    val disabledNow = !activeNow
-                                    onSetDisabled(disabledNow)
-                                    scope.launch {
-                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                        val msg = if (disabledNow) {
-                                            "${space.name} disabled in marketplace. Confirmed bookings remain intact."
-                                        } else {
-                                            "${space.name} is now active in marketplace."
+                            if (canDisableSpace) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Switch(
+                                    checked = isActive,
+                                    onCheckedChange = { activeNow ->
+                                        val disabledNow = !activeNow
+                                        onSetDisabled(disabledNow)
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            val msg = if (disabledNow) {
+                                                "${space.name} disabled in marketplace. Confirmed bookings remain intact."
+                                            } else {
+                                                "${space.name} is now active in marketplace."
+                                            }
+                                            val result = snackbarHostState.showSnackbar(
+                                                message = msg,
+                                                actionLabel = "Undo",
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (result == SnackbarResult.ActionPerformed) {
+                                                onSetDisabled(!disabledNow)
+                                            }
                                         }
-                                        val result = snackbarHostState.showSnackbar(
-                                            message = msg,
-                                            actionLabel = "Undo",
-                                            duration = SnackbarDuration.Short
-                                        )
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            onSetDisabled(!disabledNow)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = StatusActive,
+                                        checkedTrackColor = StatusActiveContainer
+                                    ),
+                                    modifier = Modifier
+                                        .testTag("detail_active_switch")
+                                        .semantics {
+                                            contentDescription = "Toggle ${space.name} active status"
                                         }
-                                    }
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = StatusActive,
-                                    checkedTrackColor = StatusActiveContainer
-                                ),
-                                modifier = Modifier
-                                    .testTag("detail_active_switch")
-                                    .semantics {
-                                        contentDescription = "Toggle ${space.name} active status"
-                                    }
-                            )
+                                )
+                            }
                         }
                     }
 
@@ -363,59 +379,85 @@ fun EventSpaceDetailScreen(
                 }
             }
 
-            // SECTION 3: Specifications (Read-Only Mirror)
+            // SECTION 3: Unified Bordered 2-Column Specifications Table (Read-Only Mirror)
             item {
                 SectionSurfaceCard(title = "3. SPECIFICATIONS") {
-                    ReadOnlyKeyValueRow("Space Type", space.spaceType)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    ReadOnlyKeyValueRow("Guest Capacity", "${space.capacity} people")
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    ReadOnlyFieldLabel("Custom Specifications")
-                    Spacer(modifier = Modifier.height(6.dp))
-                    if (space.customSpecifications.isEmpty()) {
-                        ReadOnlyMutedValue("No custom specifications added.")
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val specRows = remember(space.spaceType, space.capacity, space.customSpecifications) {
+                        buildList {
+                            add("Space Type" to space.spaceType)
+                            add("Guest Capacity" to "Up to ${space.capacity} people")
                             space.customSpecifications.forEach { (label, value) ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = value,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1.5f)
-                                    )
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                if (label.isNotBlank()) add(label to value)
                             }
                         }
                     }
+                    SpecificationsTable(
+                        rows = specRows,
+                        testTagPrefix = "owner_detail_specs_table"
+                    )
                 }
             }
 
-            // SECTION 4: Location (Read-Only Mirror)
+            // SECTION 4: Location (Read-Only Mirror + Conditional View Location button)
             item {
+                val context = LocalContext.current
                 SectionSurfaceCard(title = "4. LOCATION") {
                     ReadOnlyFieldLabel("Physical Address / Location Details")
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = space.address.ifBlank { "No address provided." },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (space.address.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = space.address.ifBlank { "No address provided." },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (space.address.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    val lat = space.latitude
+                    val lng = space.longitude
+                    if (lat != null && lng != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "GPS Pin: ${VenueLocationHelper.formatCoordinates(lat, lng)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        // Full-width row button -> Icon + descriptive words
+                        OutlinedButton(
+                            onClick = {
+                                VenueLocationHelper.openInGoogleMaps(
+                                    context = context,
+                                    latitude = lat,
+                                    longitude = lng,
+                                    label = space.name.ifBlank { space.address }
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("owner_detail_view_location_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Map,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "View Location",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
 
@@ -577,6 +619,8 @@ fun EventSpaceDetailScreen(
                     title = "9. FACILITIES & SERVICES",
                     enabled = space.facilitiesEnabled,
                     items = spaceFacilities,
+                    canManageFacilities = canManageFacilities,
+                    canManageServices = canManageServices,
                     onToggleEnabled = onToggleFacilitiesEnabled,
                     onToggleItemDisabled = { item, disabledNow ->
                         onToggleFacilityDisabled(item, disabledNow)

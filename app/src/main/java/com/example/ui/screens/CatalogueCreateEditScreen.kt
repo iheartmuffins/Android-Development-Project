@@ -82,6 +82,8 @@ fun CatalogueCreateEditScreen(
     viewModel: CatalogueViewModel,
     onNavigateBack: () -> Unit,
     onSaveSuccess: () -> Unit,
+    canManageFacilities: Boolean = true,
+    canManageServices: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.formState.collectAsStateWithLifecycle()
@@ -97,7 +99,12 @@ fun CatalogueCreateEditScreen(
                 val persisted = uris.mapNotNull { uri ->
                     copyPickedImageToInternalStorage(context, uri)
                 }
-                viewModel.addImageUris(persisted)
+                if (persisted.isNotEmpty()) {
+                    viewModel.addImageUris(persisted)
+                }
+                if (persisted.size < uris.size) {
+                    snackbarHostState.showSnackbar("Some selected photos could not be saved locally.")
+                }
             }
         }
     }
@@ -258,18 +265,31 @@ fun CatalogueCreateEditScreen(
                             CatalogueCategory.SERVICE to "Service"
                         ).forEach { (catKey, label) ->
                             val selected = state.category == catKey
+                            val isCategoryAllowed = if (catKey == CatalogueCategory.FACILITY) {
+                                canManageFacilities
+                            } else {
+                                canManageServices
+                            }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                color = when {
+                                    !isCategoryAllowed -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+                                    selected -> MaterialTheme.colorScheme.primaryContainer
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
                                 border = BorderStroke(
-                                    if (selected) 1.5.dp else 1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                    if (selected && isCategoryAllowed) 1.5.dp else 1.dp,
+                                    when {
+                                        !isCategoryAllowed -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                        selected -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    }
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { viewModel.updateCategory(catKey) }
+                                    .clickable(enabled = isCategoryAllowed) { viewModel.updateCategory(catKey) }
                                     .testTag("catalogue_category_$catKey")
                             ) {
                                 Row(
@@ -281,11 +301,27 @@ fun CatalogueCreateEditScreen(
                                         text = label,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = when {
+                                            !isCategoryAllowed -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                                            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
                                 }
                             }
                         }
+                    }
+                    if (!canManageFacilities || !canManageServices) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (canManageFacilities) {
+                                "Your role permits managing Facilities only."
+                            } else {
+                                "Your role permits managing Services only."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))

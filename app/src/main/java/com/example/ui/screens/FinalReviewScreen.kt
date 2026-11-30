@@ -19,14 +19,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -171,13 +170,30 @@ fun FinalReviewScreen(
                         shadowElevation = 8.dp,
                         color = MaterialTheme.colorScheme.surface
                     ) {
-                        Column(
+                        // Paired bottom actions -> Words ONLY (no icons inside multi-button rows)
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // Full-width row button -> Icon + descriptive words
+                            OutlinedButton(
+                                onClick = onNavigateBack,
+                                enabled = !uiState.isBusy,
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .weight(0.32f)
+                                    .height(48.dp)
+                                    .testTag("final_review_bottom_back_btn")
+                            ) {
+                                Text(
+                                    text = "Back",
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                             when {
                                 canOwnerOpenGate -> {
                                     Button(
@@ -188,20 +204,18 @@ fun FinalReviewScreen(
                                             }
                                         },
                                         enabled = !uiState.isBusy,
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
                                         modifier = Modifier
-                                            .fillMaxWidth()
+                                            .weight(0.68f)
                                             .height(48.dp)
                                             .testTag("owner_open_gate_btn")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Handshake,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = "Send Agreement Invitation",
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -214,18 +228,19 @@ fun FinalReviewScreen(
                                             }
                                         },
                                         enabled = !uiState.isBusy,
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
                                         modifier = Modifier
-                                            .fillMaxWidth()
+                                            .weight(0.68f)
                                             .height(48.dp)
                                             .testTag("customer_agree_confirm_btn")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
+                                        Text(
+                                            text = "Agree & Confirm",
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Agree & Confirm Reservation", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -255,10 +270,10 @@ fun FinalReviewScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (isGateOpen) StatusWarningContainer else StatusActiveContainer,
+                    color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
-                        1.dp,
-                        if (isGateOpen) StatusWarning.copy(alpha = 0.5f) else StatusActive.copy(alpha = 0.5f)
+                        1.5.dp,
+                        if (isGateOpen) StatusWarning.copy(alpha = 0.7f) else StatusActive.copy(alpha = 0.7f)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -285,7 +300,8 @@ fun FinalReviewScreen(
                         Text(
                             text = "Read-Only Final Snapshot (Version #${proposal.currentVersion})",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "Check every agreed date, time slot, and offer below. If anything needs updating, go back to Negotiation to submit a new version.",
@@ -300,8 +316,8 @@ fun FinalReviewScreen(
                 item {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = StatusErrorContainer,
-                        border = BorderStroke(1.dp, StatusError.copy(alpha = 0.4f)),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("final_review_error_banner")
@@ -310,7 +326,7 @@ fun FinalReviewScreen(
                             text = uiState.actionError!!,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = StatusError,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
@@ -319,9 +335,12 @@ fun FinalReviewScreen(
 
             // Agreed Booking Periods Snapshot
             item {
-                SectionSurfaceCard(title = "AGREED BOOKING PERIODS (${uiState.periods.size})") {
+                val activePeriods = remember(uiState.periods) {
+                    uiState.periods.filter { !it.isDirectlyRemoved }
+                }
+                SectionSurfaceCard(title = "AGREED BOOKING PERIODS (${activePeriods.size})") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        uiState.periods.forEach { period ->
+                        activePeriods.forEach { period ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -330,19 +349,21 @@ fun FinalReviewScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = ScheduleSlotCalculator.formatFullDateDisplay(period.dateIso),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = "${period.startTime} – ${period.endTime} (${period.slotCount} ${if (period.slotCount == 1) "slot" else "slots"})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                                 Text(
                                     text = "${proposal.currency} ${String.format(Locale.US, "%.2f", period.offerAmount)}",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }

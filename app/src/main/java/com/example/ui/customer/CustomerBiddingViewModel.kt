@@ -794,12 +794,30 @@ class CustomerBiddingViewModel(
         _filterState.value = _filterState.value.copy(timeFrom = null, timeTo = null)
     }
 
+    private var defaultMarketplaceSort: MarketplaceSortOption = MarketplaceSortOption.RECOMMENDED
+    private var defaultCustomerAutoShareContact: Boolean = false
+    private var defaultOwnerAutoShareContact: Boolean = false
+
+    fun applySettingsPreferences(
+        defaultSort: MarketplaceSortOption,
+        customerAutoShareContact: Boolean,
+        ownerAutoShareContact: Boolean
+    ) {
+        val previousDefault = defaultMarketplaceSort
+        defaultMarketplaceSort = defaultSort
+        defaultCustomerAutoShareContact = customerAutoShareContact
+        defaultOwnerAutoShareContact = ownerAutoShareContact
+        if (_filterState.value.sortOption == previousDefault && previousDefault != defaultSort) {
+            _filterState.value = _filterState.value.copy(sortOption = defaultSort)
+        }
+    }
+
     fun resetSortOption() {
-        _filterState.value = _filterState.value.copy(sortOption = MarketplaceSortOption.RECOMMENDED)
+        _filterState.value = _filterState.value.copy(sortOption = defaultMarketplaceSort)
     }
 
     fun clearAllFilters() {
-        _filterState.value = MarketplaceFilterState()
+        _filterState.value = MarketplaceFilterState(sortOption = defaultMarketplaceSort)
     }
 
     fun selectSpaceForDetail(spaceId: Long?) {
@@ -810,7 +828,10 @@ class CustomerBiddingViewModel(
     fun startNewBidForSpace(spaceId: Long) {
         _selectedSpaceId.value = spaceId
         val defaultDateIso = ScheduleSlotCalculator.addDaysIso(ScheduleSlotCalculator.todayUtcIso(), 2)
-        _bidFormDraft.value = BidFormDraft(draftDateIso = defaultDateIso)
+        _bidFormDraft.value = BidFormDraft(
+            draftDateIso = defaultDateIso,
+            shareContactInfo = defaultCustomerAutoShareContact
+        )
 
         viewModelScope.launch {
             val customerProfile = userProfileRepository?.getCustomerProfileOnce()
@@ -1406,12 +1427,15 @@ class CustomerBiddingViewModel(
                         bidderPhone = draft.bidderPhone,
                         customerContactSharingEnabled = draft.shareContactInfo,
                         ownerContactName = ownerProfile?.displayName ?: "Meridian Hospitality Group",
-                        ownerContactEmail = ownerProfile?.privateEmail ?: "maya.lin@venueops.com",
+                        ownerContactEmail = ownerProfile?.privateEmail ?: "maya.lin@venuebay.com",
                         ownerContactPhone = ownerProfile?.privatePhone ?: "+1 415 890 2311",
                         customQuestionAnswers = orderedAnswers.filter { it.formattedAnswer().isNotBlank() }
                     )
                     // Reservations-Only v1: always confirm via Two-Way Mutual Agreement
-                    val proposalEntity = rawProposalEntity.copy(isPlatformPaymentsSnapshot = false)
+                    val proposalEntity = rawProposalEntity.copy(
+                        isPlatformPaymentsSnapshot = false,
+                        ownerContactSharingEnabled = defaultOwnerAutoShareContact
+                    )
                     val initialEvents = BidValidationEngine.buildInitialHistoryEvents(proposalEntity, periodEntities)
                     bidRepository.submitProposal(proposalEntity, periodEntities, initialEvents)
                     _bidFormDraft.value = BidFormDraft()
@@ -1438,7 +1462,7 @@ class CustomerBiddingViewModel(
         if (selectedMainSlots.isEmpty()) return emptyList()
         val result = mutableListOf<DraftAddOnUiItem>()
 
-        // 1. Linked Additional Event Spaces (only when enabled on primary space)
+        // 1. Linked Additional Event Spaces (freely show all chosen main-space slots for that day)
         if (primarySpace.additionalSpacesEnabled) {
             primarySpace.linkedAdditionalSpaceIds()
                 .filter { it != primarySpace.id }
@@ -1446,48 +1470,35 @@ class CustomerBiddingViewModel(
                 .filter { !it.isDisabled }
                 .forEach { linkedSpace ->
                     val slotOptions = selectedMainSlots.map { slot ->
-                        val check = AddOnAvailabilityEngine.checkLinkedSpaceAvailability(
-                            linkedSpace = linkedSpace,
-                            dateIso = dateIso,
-                            startTime = slot.startTime,
-                            endTime = slot.endTime,
-                            dateOverridesForLinkedSpace = globalBundle.dateOverridesBySpace[linkedSpace.id].orEmpty(),
-                            slotOverridesForLinkedSpace = globalBundle.slotOverridesBySpace[linkedSpace.id].orEmpty(),
-                            allProposals = globalBundle.allProposals
-                        )
                         DraftAddOnSlotOption(
                             startTime = slot.startTime,
                             endTime = slot.endTime,
-                            isAvailable = check.isAvailable,
-                            unavailableReason = check.reason
+                            isAvailable = true,
+                            unavailableReason = null
                         )
                     }
-                    val availableSlotStarts = slotOptions.filter { it.isAvailable }.map { it.startTime }.toSet()
-                    val anyAvailable = availableSlotStarts.isNotEmpty()
-                    val firstUnavailableReason = slotOptions.firstOrNull { !it.isAvailable }?.unavailableReason
+                    val availableSlotStarts = slotOptions.map { it.startTime }.toSet()
 
                     val key = "${PeriodAddOnType.LINKED_SPACE}_${linkedSpace.id}"
                     val savedSlotStarts = draft.draftAddOnSlotStartTimesByKey[key]
                         .orEmpty()
                         .filter { it in availableSlotStarts }
-                    val isEnabled = anyAvailable && key in draft.draftAddOnEnabledKeys && savedSlotStarts.isNotEmpty()
+                    val isEnabled = key in draft.draftAddOnEnabledKeys && savedSlotStarts.isNotEmpty()
 
                     val slotsForPricing = if (savedSlotStarts.isNotEmpty()) {
                         selectedMainSlots.filter { it.startTime in savedSlotStarts.toSet() }
                     } else {
-                        selectedMainSlots.filter { it.startTime in availableSlotStarts }
+                        selectedMainSlots
                     }
-                    val eval = if (slotsForPricing.isNotEmpty()) {
-                        AddOnAvailabilityEngine.evaluateLinkedSpaceForSlots(
-                            linkedSpace = linkedSpace,
-                            dateIso = dateIso,
-                            selectedSlots = slotsForPricing,
-                            dateOverridesForLinkedSpace = globalBundle.dateOverridesBySpace[linkedSpace.id].orEmpty(),
-                            slotOverridesForLinkedSpace = globalBundle.slotOverridesBySpace[linkedSpace.id].orEmpty(),
-                            allProposals = globalBundle.allProposals
-                        )
-                    } else null
-                    val startingSubtotal = eval?.startingPriceSubtotal ?: 0.0
+                    val eval = AddOnAvailabilityEngine.evaluateLinkedSpaceForSlots(
+                        linkedSpace = linkedSpace,
+                        dateIso = dateIso,
+                        selectedSlots = slotsForPricing,
+                        dateOverridesForLinkedSpace = globalBundle.dateOverridesBySpace[linkedSpace.id].orEmpty(),
+                        slotOverridesForLinkedSpace = globalBundle.slotOverridesBySpace[linkedSpace.id].orEmpty(),
+                        allProposals = globalBundle.allProposals
+                    )
+                    val startingSubtotal = eval.startingPriceSubtotal
                     val selectedTimesLabel = if (savedSlotStarts.isNotEmpty()) {
                         AddOnAvailabilityEngine.formatSlotRunsLabel(
                             selectedMainSlots.filter { it.startTime in savedSlotStarts.toSet() }
@@ -1518,8 +1529,8 @@ class CustomerBiddingViewModel(
                         slotOptions = slotOptions,
                         selectedSlotStartTimes = savedSlotStarts,
                         selectedTimesLabel = selectedTimesLabel,
-                        isAvailable = anyAvailable,
-                        unavailableReason = if (anyAvailable) null else firstUnavailableReason,
+                        isAvailable = true,
+                        unavailableReason = null,
                         isBiddingEnabled = linkedSpace.isBiddingEnabled,
                         startingPriceSubtotal = startingSubtotal,
                         pricingSummary = "${linkedSpace.currency} ${String.format(Locale.US, "%.2f", startingSubtotal)}",
@@ -1529,30 +1540,21 @@ class CustomerBiddingViewModel(
                 }
         }
 
-        // 2. Space-Owned Facilities & Services (STRICT ISOLATION: primarySpace ONLY; never inherited from linked spaces)
+        // 2. Space-Owned Facilities & Services (STRICT ISOLATION: primarySpace ONLY; freely show all chosen slots for that day)
         if (primarySpace.facilitiesEnabled) {
             globalBundle.catalogueById.values
                 .filter { it.spaceId == primarySpace.id && !it.isDisabled }
                 .sortedBy { it.name.lowercase(Locale.US) }
                 .forEach { item ->
                     val slotOptions = selectedMainSlots.map { slot ->
-                        val check = AddOnAvailabilityEngine.checkCatalogueItemAvailability(
-                            item = item,
-                            dateIso = dateIso,
-                            startTime = slot.startTime,
-                            endTime = slot.endTime,
-                            allProposals = globalBundle.allProposals
-                        )
                         DraftAddOnSlotOption(
                             startTime = slot.startTime,
                             endTime = slot.endTime,
-                            isAvailable = check.isAvailable,
-                            unavailableReason = check.reason
+                            isAvailable = true,
+                            unavailableReason = null
                         )
                     }
-                    val availableSlotStarts = slotOptions.filter { it.isAvailable }.map { it.startTime }.toSet()
-                    val anyAvailable = availableSlotStarts.isNotEmpty()
-                    val firstUnavailableReason = slotOptions.firstOrNull { !it.isAvailable }?.unavailableReason
+                    val availableSlotStarts = slotOptions.map { it.startTime }.toSet()
 
                     val addOnType = if (item.category == CatalogueCategory.FACILITY) {
                         PeriodAddOnType.FACILITY
@@ -1563,7 +1565,7 @@ class CustomerBiddingViewModel(
                     val savedSlotStarts = draft.draftAddOnSlotStartTimesByKey[key]
                         .orEmpty()
                         .filter { it in availableSlotStarts }
-                    val isEnabled = anyAvailable && key in draft.draftAddOnEnabledKeys && savedSlotStarts.isNotEmpty()
+                    val isEnabled = key in draft.draftAddOnEnabledKeys && savedSlotStarts.isNotEmpty()
 
                     val slotsForPricing = if (savedSlotStarts.isNotEmpty()) {
                         selectedMainSlots.filter { it.startTime in savedSlotStarts.toSet() }
@@ -1604,8 +1606,8 @@ class CustomerBiddingViewModel(
                         slotOptions = slotOptions,
                         selectedSlotStartTimes = savedSlotStarts,
                         selectedTimesLabel = selectedTimesLabel,
-                        isAvailable = anyAvailable,
-                        unavailableReason = if (anyAvailable) null else firstUnavailableReason,
+                        isAvailable = true,
+                        unavailableReason = null,
                         isBiddingEnabled = primarySpace.isBiddingEnabled,
                         startingPriceSubtotal = startingSubtotal,
                         pricingSummary = "${item.currency} ${String.format(Locale.US, "%.2f", startingSubtotal)}",

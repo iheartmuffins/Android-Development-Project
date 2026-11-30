@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -29,9 +32,13 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -68,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +90,10 @@ import com.example.ui.components.SectionSurfaceCard
 import com.example.ui.components.VenuePhotoCarousel
 import com.example.ui.eventspace.EventSpaceFormState
 import com.example.ui.eventspace.EventSpaceViewModel
+import com.example.ui.location.LocationLookupResult
+import com.example.ui.location.VenueLocationHelper
+import com.example.ui.theme.StatusActive
+import com.example.ui.theme.StatusActiveContainer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -176,7 +188,8 @@ internal fun EventSpaceStepBar(
 internal fun EventSpaceStep1Sections(
     state: EventSpaceFormState,
     viewModel: EventSpaceViewModel,
-    onAddPhotosClick: () -> Unit
+    onAddPhotosClick: () -> Unit,
+    canManageQuestions: Boolean = true
 ) {
     // Section 1: Event Space Details (Name + Multiple Pictures + Overview)
     SectionSurfaceCard(title = "EVENT SPACE DETAILS") {
@@ -639,21 +652,23 @@ internal fun EventSpaceStep1Sections(
         }
     }
 
-    Spacer(modifier = Modifier.height(16.dp))
-
-    // Section 4: Additional Questions — Create Question (2-Tab Open / Fixed Builder)
-    CustomQuestionCreatorSection(
-        onAddQuestion = viewModel::addCustomQuestion
-    )
-
-    if (state.customQuestions.isNotEmpty()) {
+    if (canManageQuestions) {
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Section 5: Added Questions — Read-Only Horizontal Carousel (1 card at a time)
-        AddedQuestionsCarouselSection(
-            questions = state.customQuestions,
-            onRemoveQuestion = viewModel::removeCustomQuestion
+        // Section 4: Additional Questions — Create Question (2-Tab Open / Fixed Builder)
+        CustomQuestionCreatorSection(
+            onAddQuestion = viewModel::addCustomQuestion
         )
+
+        if (state.customQuestions.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Section 5: Added Questions — Read-Only Horizontal Carousel (1 card at a time)
+            AddedQuestionsCarouselSection(
+                questions = state.customQuestions,
+                onRemoveQuestion = viewModel::removeCustomQuestion
+            )
+        }
     }
 }
 
@@ -663,7 +678,51 @@ internal fun EventSpaceStep2Sections(
     state: EventSpaceFormState,
     viewModel: EventSpaceViewModel
 ) {
-    // Section 1: Location
+    // Section 1: Location (Address + Optional GPS Tagging)
+    val context = LocalContext.current
+    val locationScope = rememberCoroutineScope()
+    var isLocatingCurrent by remember { mutableStateOf(false) }
+    var isGeocodingAddress by remember { mutableStateOf(false) }
+    var locationFeedbackMessage by remember { mutableStateOf<String?>(null) }
+    var locationFeedbackIsError by remember { mutableStateOf(false) }
+
+    fun triggerCurrentGpsFetch() {
+        isLocatingCurrent = true
+        locationFeedbackMessage = null
+        locationFeedbackIsError = false
+        locationScope.launch {
+            when (val result = VenueLocationHelper.fetchCurrentLocation(context)) {
+                is LocationLookupResult.Success -> {
+                    viewModel.updateGpsCoordinates(
+                        latitude = result.latitude,
+                        longitude = result.longitude,
+                        suggestedAddress = result.resolvedAddress
+                    )
+                    locationFeedbackMessage = "Current GPS location tagged."
+                    locationFeedbackIsError = false
+                }
+                is LocationLookupResult.Error -> {
+                    locationFeedbackMessage = result.message
+                    locationFeedbackIsError = true
+                }
+            }
+            isLocatingCurrent = false
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grantResults ->
+        val granted = grantResults[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grantResults[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            triggerCurrentGpsFetch()
+        } else {
+            locationFeedbackMessage = "Location permission denied. You can still type an address and tap Tag Typed Address."
+            locationFeedbackIsError = true
+        }
+    }
+
     SectionSurfaceCard(title = "LOCATION") {
         OutlinedTextField(
             value = state.address,
@@ -675,6 +734,222 @@ internal fun EventSpaceStep2Sections(
                 .testTag("space_address_input"),
             minLines = 2
         )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = "GPS Map Pin (Optional)",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Tag GPS coordinates so customers see a View Location button that opens Google Maps.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val taggedLat = state.latitude
+        val taggedLng = state.longitude
+        if (taggedLat != null && taggedLng != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, StatusActive.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("space_gps_tagged_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = StatusActiveContainer
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocationOn,
+                                contentDescription = null,
+                                tint = StatusActive,
+                                modifier = Modifier
+                                    .padding(6.dp)
+                                    .size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "GPS Location Tagged",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusActive
+                            )
+                            Text(
+                                text = VenueLocationHelper.formatCoordinates(taggedLat, taggedLng),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val opened = VenueLocationHelper.openInGoogleMaps(
+                                    context = context,
+                                    latitude = taggedLat,
+                                    longitude = taggedLng,
+                                    label = state.name.ifBlank { state.address.ifBlank { "Venue Location" } }
+                                )
+                                if (!opened) {
+                                    locationFeedbackMessage = "No maps or browser app available to preview location."
+                                    locationFeedbackIsError = true
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("space_preview_maps_btn")
+                        ) {
+                            Text(
+                                text = "Preview in Maps",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.clearGpsCoordinates()
+                                locationFeedbackMessage = "GPS pin removed."
+                                locationFeedbackIsError = false
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("space_remove_gps_btn")
+                        ) {
+                            Text(
+                                text = "Remove GPS Tag",
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        // Full-width row button -> Icon + descriptive words
+        OutlinedButton(
+            onClick = {
+                if (VenueLocationHelper.hasLocationPermission(context)) {
+                    triggerCurrentGpsFetch()
+                } else {
+                    locationPermissionLauncher.launch(VenueLocationHelper.FOREGROUND_LOCATION_PERMISSIONS)
+                }
+            },
+            enabled = !isLocatingCurrent && !isGeocodingAddress,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("space_use_current_location_btn")
+        ) {
+            if (isLocatingCurrent) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.MyLocation,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isLocatingCurrent) "Locating Current Position..." else "Use Current Location",
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = {
+                isGeocodingAddress = true
+                locationFeedbackMessage = null
+                locationFeedbackIsError = false
+                locationScope.launch {
+                    when (val result = VenueLocationHelper.geocodeTypedAddress(context, state.address)) {
+                        is LocationLookupResult.Success -> {
+                            viewModel.updateGpsCoordinates(
+                                latitude = result.latitude,
+                                longitude = result.longitude,
+                                suggestedAddress = result.resolvedAddress
+                            )
+                            locationFeedbackMessage = "Address tagged with GPS coordinates."
+                            locationFeedbackIsError = false
+                        }
+                        is LocationLookupResult.Error -> {
+                            locationFeedbackMessage = result.message
+                            locationFeedbackIsError = true
+                        }
+                    }
+                    isGeocodingAddress = false
+                }
+            },
+            enabled = state.address.isNotBlank() && !isGeocodingAddress && !isLocatingCurrent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("space_tag_typed_address_btn")
+        ) {
+            if (isGeocodingAddress) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Map,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isGeocodingAddress) "Finding GPS Coordinates..." else "Tag Typed Address",
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (!locationFeedbackMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = locationFeedbackMessage.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (locationFeedbackIsError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    StatusActive
+                },
+                modifier = Modifier.testTag("space_gps_feedback_text")
+            )
+        }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -805,15 +1080,137 @@ internal fun EventSpaceStep2Sections(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            state.operatingWindows.forEachIndexed { index, window ->
-                OperatingWindowCard(
-                    index = index,
-                    window = window,
-                    canRemove = state.operatingWindows.size > 1,
-                    onUpdate = { viewModel.updateOperatingWindow(it) },
-                    onRemove = { viewModel.removeOperatingWindow(window.id) }
-                )
+        if (state.operatingWindows.isEmpty()) {
+            Text(
+                text = "No operating windows configured yet. Pick times & days above and tap + to add one.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            var lastWindowCount by remember { mutableIntStateOf(state.operatingWindows.size) }
+            val windowPagerState = rememberPagerState(pageCount = { state.operatingWindows.size })
+            val windowCarouselScope = rememberCoroutineScope()
+
+            LaunchedEffect(state.operatingWindows.size) {
+                if (state.operatingWindows.size > lastWindowCount && state.operatingWindows.isNotEmpty()) {
+                    windowPagerState.animateScrollToPage(state.operatingWindows.lastIndex)
+                } else if (windowPagerState.currentPage >= state.operatingWindows.size && state.operatingWindows.isNotEmpty()) {
+                    windowPagerState.scrollToPage(state.operatingWindows.lastIndex)
+                }
+                lastWindowCount = state.operatingWindows.size
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("operating_windows_carousel")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Carousel Navigation Header: Left arrow | 1 / N | Right arrow
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Configured Windows",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    windowCarouselScope.launch {
+                                        windowPagerState.animateScrollToPage(
+                                            (windowPagerState.currentPage - 1).coerceAtLeast(0)
+                                        )
+                                    }
+                                },
+                                enabled = windowPagerState.currentPage > 0,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("window_carousel_prev_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Previous operating window"
+                                )
+                            }
+                            Text(
+                                text = "${windowPagerState.currentPage + 1} / ${state.operatingWindows.size}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            IconButton(
+                                onClick = {
+                                    windowCarouselScope.launch {
+                                        windowPagerState.animateScrollToPage(
+                                            (windowPagerState.currentPage + 1).coerceAtMost(state.operatingWindows.lastIndex)
+                                        )
+                                    }
+                                },
+                                enabled = windowPagerState.currentPage < state.operatingWindows.lastIndex,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("window_carousel_next_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Next operating window"
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalPager(
+                        state = windowPagerState,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { page ->
+                        val window = state.operatingWindows.getOrNull(page) ?: return@HorizontalPager
+                        OperatingWindowCard(
+                            index = page,
+                            window = window,
+                            canRemove = state.operatingWindows.size > 1,
+                            onUpdate = { viewModel.updateOperatingWindow(it) },
+                            onRemove = { viewModel.removeOperatingWindow(window.id) }
+                        )
+                    }
+
+                    if (state.operatingWindows.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            repeat(state.operatingWindows.size) { idx ->
+                                val isCurrent = idx == windowPagerState.currentPage
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 3.dp)
+                                        .size(if (isCurrent) 8.dp else 6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isCurrent) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            }
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1049,6 +1446,9 @@ internal fun EventSpaceStep3Sections(
     viewModel: EventSpaceViewModel,
     allSpaces: List<EventSpaceEntity> = emptyList(),
     spaceFacilities: List<CatalogueItemEntity> = emptyList(),
+    canManageAdditionalSpaces: Boolean = true,
+    canManageFacilities: Boolean = true,
+    canManageServices: Boolean = true,
     onToggleFacilityDisabled: (CatalogueItemEntity, Boolean) -> Unit = { _, _ -> },
     onViewFacility: (CatalogueItemEntity) -> Unit = {},
     onAlterFacility: (CatalogueItemEntity) -> Unit = {},
@@ -1132,33 +1532,39 @@ internal fun EventSpaceStep3Sections(
         }
     }
 
-    Spacer(modifier = Modifier.height(16.dp))
+    if (canManageAdditionalSpaces) {
+        Spacer(modifier = Modifier.height(16.dp))
 
-    // Section 2: Additional Event Spaces (Dropdown with photo + name card summaries)
-    AdditionalEventSpacesDropdownSection(
-        currentSpaceId = state.id,
-        allSpaces = allSpaces,
-        enabled = state.additionalSpacesEnabled,
-        linkedSpaceIds = state.linkedAdditionalSpaceIds,
-        onToggleEnabled = viewModel::toggleAdditionalSpacesEnabled,
-        onAddLinkedSpace = viewModel::addLinkedAdditionalSpace,
-        onRemoveLinkedSpace = viewModel::removeLinkedAdditionalSpace
-    )
+        // Section 2: Additional Event Spaces (Dropdown with photo + name card summaries)
+        AdditionalEventSpacesDropdownSection(
+            currentSpaceId = state.id,
+            allSpaces = allSpaces,
+            enabled = state.additionalSpacesEnabled,
+            linkedSpaceIds = state.linkedAdditionalSpaceIds,
+            onToggleEnabled = viewModel::toggleAdditionalSpacesEnabled,
+            onAddLinkedSpace = viewModel::addLinkedAdditionalSpace,
+            onRemoveLinkedSpace = viewModel::removeLinkedAdditionalSpace
+        )
+    }
 
-    Spacer(modifier = Modifier.height(16.dp))
+    if (canManageFacilities || canManageServices) {
+        Spacer(modifier = Modifier.height(16.dp))
 
-    // Section 3: Space-Owned Facilities & Services (Toggle + Cards with Toggle/View/Alter/Delete + Add button)
-    SpaceFacilitiesServicesSection(
-        title = "FACILITIES & SERVICES",
-        enabled = state.facilitiesEnabled,
-        items = spaceFacilities,
-        onToggleEnabled = viewModel::toggleFacilitiesEnabled,
-        onToggleItemDisabled = onToggleFacilityDisabled,
-        onViewItem = onViewFacility,
-        onAlterItem = onAlterFacility,
-        onDeleteItem = onDeleteFacility,
-        onAddFacilityOrService = onAddFacility
-    )
+        // Section 3: Space-Owned Facilities & Services (Toggle + Cards with Toggle/View/Alter/Delete + Add button)
+        SpaceFacilitiesServicesSection(
+            title = "FACILITIES & SERVICES",
+            enabled = state.facilitiesEnabled,
+            items = spaceFacilities,
+            canManageFacilities = canManageFacilities,
+            canManageServices = canManageServices,
+            onToggleEnabled = viewModel::toggleFacilitiesEnabled,
+            onToggleItemDisabled = onToggleFacilityDisabled,
+            onViewItem = onViewFacility,
+            onAlterItem = onAlterFacility,
+            onDeleteItem = onDeleteFacility,
+            onAddFacilityOrService = onAddFacility
+        )
+    }
 
     Spacer(modifier = Modifier.height(16.dp))
 

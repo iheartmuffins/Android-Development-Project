@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">VenueOps</string>
+    <string name="app_name">VenueBay</string>
     <string name="help_button_cd">View screen guide</string>
     <string name="help_got_it">Got it</string>
     <string name="help_owner_spaces_title">Owner Event Spaces</string>
@@ -67,11 +67,11 @@
     <string name="help_owner_bids_title">Owner Bid Management</string>
     <string name="help_owner_bids_body">Review, negotiate, and finalize customer booking proposals across your event spaces.\n\n• Needs Action: Proposals waiting for your review or ready for Final Review.\n• Waiting: Counteroffers awaiting customer reply or active confirmation gates.\n• Confirmed: Finalized Paid or Reserved bookings.</string>
     <string name="help_proposal_review_title">Staged Proposal Negotiation</string>
-    <string name="help_proposal_review_body">All decisions are staged in your draft until you tap Send.\n\n• Incoming Alterations / Removals: Choose Accept or Reject on each proposed change.\n• Counter-Changes: Alter a period\'s date, continuous slots, or offer price, or propose removing a period (at least 1 period must remain).\n• Version History: Tap View History on any block to inspect immutable past versions.\n• Final Review: Once all terms are accepted with no new changes, verify the complete proposal before opening the payment or agreement gate.</string>
+    <string name="help_proposal_review_body">All decisions are staged in your draft until you tap Send.\n\n• Incoming Changes: Toggle Accept (✓), Reject (✕), or Edit on each proposed change, or use Accept All / Reject All.\n• Counter-Edits: Edit a period\'s date, continuous slots, offer price, or attached items. Each staged edit shows a clean summary with Undo and Edit.\n• Turn-Locked Review: Once sent, edits are locked until the other party responds.\n• Version History: Tap the top-right History icon on any period or the app bar to inspect past versions.</string>
     <string name="help_block_history_title">Immutable Negotiation History</string>
     <string name="help_block_history_body">Every submitted negotiation round creates an immutable version record showing who acted, timestamp, previous value, proposed value, and whether it was applied, kept, or removed.</string>
     <string name="help_final_review_title">Final Review &amp; Confirmation Gate</string>
-    <string name="help_final_review_body">Verify that every agreed date, time slot, offer price, and policy is accurate before triggering confirmation.\n\n• This screen is read-only. If anything looks wrong, go back to Negotiation to propose an alteration.\n• Payment Gate spaces confirm as Paid once the customer completes payment.\n• Direct Agreement spaces confirm as Reserved once the customer presses Agree.</string>
+    <string name="help_final_review_body">Verify that every agreed date, time slot, offer price, and policy is accurate before triggering confirmation.\n\n• This screen is read-only. If anything looks wrong, go back to Negotiation to propose an edit.\n• Payment Gate spaces confirm as Paid once the customer completes payment.\n• Direct Agreement spaces confirm as Reserved once the customer presses Agree.</string>
     <string name="owner_bookings_cd">View confirmed bookings</string>
     <string name="customer_bookings_cd">View my confirmed bookings</string>
     <string name="help_bookings_list_title">Confirmed Bookings</string>
@@ -103,4 +103,8 @@
     <string name="help_profile_edit_body" formatted="false">Update your public identity and private contact information:\n\n• Public Profile Info: Display name, host type (for owners), city, bio, and photo help build trust on listings.\n• Private Contact Info: Your email and phone stay hidden on public profiles and are only revealed on a bid or booking when both parties enable Contact Information sharing.\n• Save Changes activates only after you edit a field.</string>
     <string name="help_owner_public_profile_title">Venue Owner Profile</string>
     <string name="help_owner_public_profile_body" formatted="false">Review verified public information about the host managing this venue:\n\n• Trust Summary: Active venues and completed bookings are computed automatically from platform records.\n• Privacy Protected: Direct email and phone numbers are never shown publicly. Once you place a bid, both parties can opt in to share contact details.</string>
+    <string name="help_filter_history_title">Filter Activity History</string>
+    <string name="help_filter_history_body" formatted="false">Filter recorded history using Date Range and specific actions:\n\n• Date Range: Pick a From date, a To date, or both to narrow results.\n• Specific Actions by Section: Expand any operational section to select exact actions. All sections and actions stay visible even when no logs have been recorded yet.\n• Apply: Shows the live count of matching events before returning to History.</string>
+    <string name="help_assign_people_title">Assign Team Members to Role</string>
+    <string name="help_assign_people_body" formatted="false">Select one or more existing team members (or tap Select All) to add them to this role.\n\n• Assigned members immediately inherit all permissions configured for this role.\n• Members already assigned to this role are marked accordingly.</string>
 </resources>

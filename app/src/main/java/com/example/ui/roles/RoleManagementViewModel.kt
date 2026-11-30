@@ -2,19 +2,26 @@ package com.example.ui.roles
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.auth.AuthEngine
 import com.example.data.model.EventSpaceEntity
 import com.example.data.model.RoleConfigMode
 import com.example.data.model.SpaceAccessScopeType
+import com.example.data.model.TeamActivityCategory
+import com.example.data.model.TeamActivityLogEntity
+import com.example.data.model.TeamActivityScope
 import com.example.data.model.TeamMemberEntity
 import com.example.data.model.TeamMemberStatus
 import com.example.data.model.TeamRoleEntity
 import com.example.data.repository.EventSpaceRepository
 import com.example.data.repository.RoleManagementRepository
+import com.example.data.roles.RoleActivityFilterEngine
 import com.example.data.roles.RoleDeletionCheck
 import com.example.data.roles.RolePermissionEngine
+import com.example.data.roles.TeamActivityFilterState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -32,6 +39,7 @@ data class RoleManagementUiState(
     val members: List<TeamMemberEntity> = emptyList(),
     val filteredMembers: List<TeamMemberEntity> = emptyList(),
     val spaces: List<EventSpaceEntity> = emptyList(),
+    val activityLogs: List<TeamActivityLogEntity> = emptyList(),
     val roleSearchQuery: String = "",
     val peopleSearchQuery: String = "",
     val actionError: String? = null
@@ -131,15 +139,29 @@ class RoleManagementViewModel(
     private val spaceRepository: EventSpaceRepository
 ) : ViewModel() {
 
+    var activeOwnerCode: String = com.example.data.model.UserProfileEntity.DEMO_OWNER_CODE
+
     private val _selectedTab = MutableStateFlow(0)
     private val _actionError = MutableStateFlow<String?>(null)
     private val _roleSearchQuery = MutableStateFlow("")
     private val _peopleSearchQuery = MutableStateFlow("")
     private val _roleEditor = MutableStateFlow(RoleEditorUiState())
     private val _personForm = MutableStateFlow(PersonInviteEditUiState())
+    private val _roleHistoryFilters = MutableStateFlow<Map<Long, TeamActivityFilterState>>(emptyMap())
+    private val _personHistoryFilters = MutableStateFlow<Map<Long, TeamActivityFilterState>>(emptyMap())
 
     val roleEditorUiState: StateFlow<RoleEditorUiState> = _roleEditor
     val personFormUiState: StateFlow<PersonInviteEditUiState> = _personForm
+    val roleHistoryFilters: StateFlow<Map<Long, TeamActivityFilterState>> = _roleHistoryFilters.asStateFlow()
+    val personHistoryFilters: StateFlow<Map<Long, TeamActivityFilterState>> = _personHistoryFilters.asStateFlow()
+
+    fun updateRoleHistoryFilter(roleId: Long, filter: TeamActivityFilterState) {
+        _roleHistoryFilters.value = _roleHistoryFilters.value + (roleId to filter)
+    }
+
+    fun updatePersonHistoryFilter(memberId: Long, filter: TeamActivityFilterState) {
+        _personHistoryFilters.value = _personHistoryFilters.value + (memberId to filter)
+    }
 
     private val controlStateFlow = combine(
         _selectedTab,
@@ -159,8 +181,9 @@ class RoleManagementViewModel(
         roleRepository.observeAllRoles(),
         roleRepository.observeAllMembers(),
         spaceRepository.allSpaces,
+        roleRepository.observeAllActivityLogs(),
         controlStateFlow
-    ) { roles, members, spaces, controls ->
+    ) { roles, members, spaces, activityLogs, controls ->
         val rolesById = roles.associateBy { it.id }
         val roleItems = roles.map { role ->
             val perms = RolePermissionEngine.parsePermissions(role.permissionsJson)
@@ -190,6 +213,7 @@ class RoleManagementViewModel(
             members = members,
             filteredMembers = filteredMembers,
             spaces = spaces,
+            activityLogs = activityLogs,
             roleSearchQuery = controls.roleSearchQuery,
             peopleSearchQuery = controls.peopleSearchQuery,
             actionError = controls.actionError
@@ -287,10 +311,31 @@ class RoleManagementViewModel(
 
     fun setRoleActive(role: TeamRoleEntity, isActive: Boolean) {
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
             roleRepository.updateRole(
                 role.copy(
                     isActive = isActive,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = now
+                )
+            )
+            roleRepository.logActivity(
+                TeamActivityLogEntity(
+                    actorMemberId = null,
+                    actorName = "Account Owner",
+                    roleId = role.id,
+                    roleNameSnapshot = role.name,
+                    activityScope = TeamActivityScope.ROLE_ADMIN,
+                    category = TeamActivityCategory.ROLE_MANAGEMENT,
+                    permissionKey = RolePermissionEngine.RM_ROLES_EDIT,
+                    permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_ROLES_EDIT),
+                    actionTitle = if (isActive) "Activated Role" else "Deactivated Role",
+                    actionDetails = if (isActive) {
+                        "Set role \"${role.name}\" status to Active."
+                    } else {
+                        "Set role \"${role.name}\" status to Inactive."
+                    },
+                    targetName = role.name,
+                    timestamp = now
                 )
             )
         }
@@ -315,7 +360,7 @@ class RoleManagementViewModel(
         _roleEditor.value = form.copy(isSaving = true, validationError = null)
         viewModelScope.launch {
             val savedId = if (form.editingRoleId == null) {
-                roleRepository.insertRole(
+                val createdId = roleRepository.insertRole(
                     TeamRoleEntity(
                         name = trimmedName,
                         description = form.description.trim(),
@@ -326,8 +371,26 @@ class RoleManagementViewModel(
                         updatedAt = now
                     )
                 )
+                roleRepository.logActivity(
+                    TeamActivityLogEntity(
+                        actorMemberId = null,
+                        actorName = "Account Owner",
+                        roleId = createdId,
+                        roleNameSnapshot = trimmedName,
+                        activityScope = TeamActivityScope.ROLE_ADMIN,
+                        category = TeamActivityCategory.ROLE_MANAGEMENT,
+                        permissionKey = RolePermissionEngine.RM_ROLES_CREATE,
+                        permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_ROLES_CREATE),
+                        actionTitle = "Created Role",
+                        actionDetails = "Created role \"$trimmedName\" with ${normalizedPerms.size} enabled permissions (${form.configMode.lowercase().replaceFirstChar { it.uppercase() }} mode).",
+                        targetName = trimmedName,
+                        timestamp = now
+                    )
+                )
+                createdId
             } else {
                 val existing = roleRepository.getRoleById(form.editingRoleId)
+                val oldPermsCount = existing?.let { RolePermissionEngine.parsePermissions(it.permissionsJson).size } ?: 0
                 val updated = TeamRoleEntity(
                     id = form.editingRoleId,
                     name = trimmedName,
@@ -360,6 +423,27 @@ class RoleManagementViewModel(
                             )
                         )
                     }
+                val changeNote = if (existing != null && existing.name != trimmedName) {
+                    "Renamed from \"${existing.name}\" to \"$trimmedName\" and updated permissions ($oldPermsCount -> ${normalizedPerms.size})."
+                } else {
+                    "Updated role details and permissions ($oldPermsCount -> ${normalizedPerms.size} enabled)."
+                }
+                roleRepository.logActivity(
+                    TeamActivityLogEntity(
+                        actorMemberId = null,
+                        actorName = "Account Owner",
+                        roleId = updated.id,
+                        roleNameSnapshot = trimmedName,
+                        activityScope = TeamActivityScope.ROLE_ADMIN,
+                        category = TeamActivityCategory.ROLE_MANAGEMENT,
+                        permissionKey = RolePermissionEngine.RM_ROLES_EDIT,
+                        permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_ROLES_EDIT),
+                        actionTitle = "Updated Role Definition",
+                        actionDetails = changeNote,
+                        targetName = trimmedName,
+                        timestamp = now
+                    )
+                )
                 form.editingRoleId
             }
 
@@ -386,6 +470,22 @@ class RoleManagementViewModel(
                 _actionError.value = null
                 viewModelScope.launch {
                     roleRepository.deleteRole(role)
+                    roleRepository.logActivity(
+                        TeamActivityLogEntity(
+                            actorMemberId = null,
+                            actorName = "Account Owner",
+                            roleId = role.id,
+                            roleNameSnapshot = role.name,
+                            activityScope = TeamActivityScope.ROLE_ADMIN,
+                            category = TeamActivityCategory.ROLE_MANAGEMENT,
+                            permissionKey = RolePermissionEngine.RM_ROLES_DELETE,
+                            permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_ROLES_DELETE),
+                            actionTitle = "Deleted Role",
+                            actionDetails = "Deleted unused role \"${role.name}\".",
+                            targetName = role.name,
+                            timestamp = System.currentTimeMillis()
+                        )
+                    )
                     onResult("Role \"${role.name}\" deleted.")
                 }
             }
@@ -606,7 +706,8 @@ class RoleManagementViewModel(
                         contactEmailOrPhone = summaryContact,
                         email = trimmedEmail,
                         contactNumber = trimmedContact,
-                        passwordHash = RolePermissionEngine.hashPassword(form.password),
+                        ownerCode = activeOwnerCode.ifBlank { com.example.data.model.UserProfileEntity.DEMO_OWNER_CODE },
+                        passwordHash = AuthEngine.hashPasswordSecure(form.password),
                         roleId = primaryRoleId,
                         assignedRoleIdsJson = assignedRoleIdsJson,
                         roleNameSnapshot = mergedRoleNames,
@@ -618,13 +719,31 @@ class RoleManagementViewModel(
                         updatedAt = now
                     )
                 )
+                resolvedRoles.forEach { assignedRole ->
+                    roleRepository.logActivity(
+                        TeamActivityLogEntity(
+                            actorMemberId = null,
+                            actorName = "Account Owner",
+                            roleId = assignedRole.id,
+                            roleNameSnapshot = assignedRole.name,
+                            activityScope = TeamActivityScope.ROLE_ADMIN,
+                            category = TeamActivityCategory.ROLE_MANAGEMENT,
+                            permissionKey = RolePermissionEngine.RM_PEOPLE_INVITE,
+                            permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_INVITE),
+                            actionTitle = "Assigned Team Member",
+                            actionDetails = "Created account for ${form.fullName.trim()} and assigned role \"${assignedRole.name}\".",
+                            targetName = form.fullName.trim(),
+                            timestamp = now
+                        )
+                    )
+                }
                 _personForm.value = PersonInviteEditUiState()
                 onSaved("Created account for ${form.fullName.trim()} ($mergedRoleNames).")
             } else {
                 val existing = uiState.value.members.firstOrNull { it.id == form.editingMemberId }
                 if (existing != null) {
                     val nextPasswordHash = if (form.password.isNotBlank()) {
-                        RolePermissionEngine.hashPassword(form.password)
+                        AuthEngine.hashPasswordSecure(form.password)
                     } else {
                         existing.passwordHash
                     }
@@ -644,6 +763,24 @@ class RoleManagementViewModel(
                             updatedAt = now
                         )
                     )
+                    resolvedRoles.forEach { assignedRole ->
+                        roleRepository.logActivity(
+                            TeamActivityLogEntity(
+                                actorMemberId = null,
+                                actorName = "Account Owner",
+                                roleId = assignedRole.id,
+                                roleNameSnapshot = assignedRole.name,
+                                activityScope = TeamActivityScope.ROLE_ADMIN,
+                                category = TeamActivityCategory.ROLE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.RM_PEOPLE_CHANGE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_CHANGE),
+                                actionTitle = "Updated Member Access",
+                                actionDetails = "Updated account details, role assignment ($mergedRoleNames), or venue scope for ${form.fullName.trim()}.",
+                                targetName = form.fullName.trim(),
+                                timestamp = now
+                            )
+                        )
+                    }
                 }
                 _personForm.value = PersonInviteEditUiState()
                 onSaved("Updated access for ${form.fullName.trim()} ($mergedRoleNames).")
@@ -653,10 +790,33 @@ class RoleManagementViewModel(
 
     fun setMemberActive(member: TeamMemberEntity, isActive: Boolean) {
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
             roleRepository.updateMember(
                 member.copy(
                     status = if (isActive) TeamMemberStatus.ACTIVE else TeamMemberStatus.DISABLED,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = now
+                )
+            )
+            val roleIds = RolePermissionEngine.memberAssignedRoleIds(member)
+            val targetRoleId = roleIds.firstOrNull() ?: member.roleId
+            roleRepository.logActivity(
+                TeamActivityLogEntity(
+                    actorMemberId = null,
+                    actorName = "Account Owner",
+                    roleId = targetRoleId,
+                    roleNameSnapshot = member.roleNameSnapshot,
+                    activityScope = TeamActivityScope.ROLE_ADMIN,
+                    category = TeamActivityCategory.ROLE_MANAGEMENT,
+                    permissionKey = RolePermissionEngine.RM_PEOPLE_CHANGE,
+                    permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_CHANGE),
+                    actionTitle = if (isActive) "Enabled Team Account" else "Disabled Team Account",
+                    actionDetails = if (isActive) {
+                        "Re-enabled account access for ${member.fullName}."
+                    } else {
+                        "Disabled account access for ${member.fullName}."
+                    },
+                    targetName = member.fullName,
+                    timestamp = now
                 )
             )
         }
@@ -666,7 +826,206 @@ class RoleManagementViewModel(
         _actionError.value = null
         viewModelScope.launch {
             roleRepository.deleteMember(member)
+            val targetRoleId = RolePermissionEngine.memberAssignedRoleIds(member).firstOrNull() ?: member.roleId
+            roleRepository.logActivity(
+                TeamActivityLogEntity(
+                    actorMemberId = null,
+                    actorName = "Account Owner",
+                    roleId = targetRoleId,
+                    roleNameSnapshot = member.roleNameSnapshot,
+                    activityScope = TeamActivityScope.ROLE_ADMIN,
+                    category = TeamActivityCategory.ROLE_MANAGEMENT,
+                    permissionKey = RolePermissionEngine.RM_PEOPLE_REMOVE,
+                    permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_REMOVE),
+                    actionTitle = "Deleted Team Account",
+                    actionDetails = "Permanently removed team account for ${member.fullName}.",
+                    targetName = member.fullName,
+                    timestamp = System.currentTimeMillis()
+                )
+            )
             onDone("Deleted account for ${member.fullName}.")
+        }
+    }
+
+    /**
+     * Toggles whether a specific role's privileges are active or paused for one assigned person
+     * without affecting their overall account status or other assigned roles.
+     */
+    fun setMemberRoleEnabled(member: TeamMemberEntity, role: TeamRoleEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val currentDisabled = RolePermissionEngine.memberDisabledRoleIds(member)
+            val nextDisabled = if (enabled) currentDisabled - role.id else currentDisabled + role.id
+            val rolesById = uiState.value.roles.associate { it.role.id to it.role }
+            val previewMember = member.copy(
+                disabledRoleIdsJson = RolePermissionEngine.serializeRoleIds(nextDisabled),
+                updatedAt = now
+            )
+            val effectivePerms = RolePermissionEngine.effectivePermissionsForMember(previewMember, rolesById)
+            roleRepository.updateMember(
+                previewMember.copy(
+                    permissionsSnapshotJson = RolePermissionEngine.serializePermissions(effectivePerms)
+                )
+            )
+            roleRepository.logActivity(
+                TeamActivityLogEntity(
+                    actorMemberId = null,
+                    actorName = "Account Owner",
+                    roleId = role.id,
+                    roleNameSnapshot = role.name,
+                    activityScope = TeamActivityScope.ROLE_ADMIN,
+                    category = TeamActivityCategory.ROLE_MANAGEMENT,
+                    permissionKey = RolePermissionEngine.RM_PEOPLE_CHANGE,
+                    permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_CHANGE),
+                    actionTitle = if (enabled) "Enabled Role Privileges" else "Disabled Role Privileges",
+                    actionDetails = if (enabled) {
+                        "Re-enabled \"${role.name}\" privileges for ${member.fullName}."
+                    } else {
+                        "Paused \"${role.name}\" privileges for ${member.fullName} while keeping their account active."
+                    },
+                    targetName = member.fullName,
+                    timestamp = now
+                )
+            )
+        }
+    }
+
+    /**
+     * Removes (unassigns) a person from a specific role without deleting their team account.
+     */
+    fun removeMemberFromRole(member: TeamMemberEntity, role: TeamRoleEntity, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val remainingRoleIds = RolePermissionEngine.memberAssignedRoleIds(member) - role.id
+            val remainingDisabled = RolePermissionEngine.memberDisabledRoleIds(member) - role.id
+            val rolesById = uiState.value.roles.associate { it.role.id to it.role }
+            val remainingRoles = remainingRoleIds.mapNotNull { rolesById[it] }
+            val nextRoleNameSnapshot = if (remainingRoles.isEmpty()) {
+                "Unassigned"
+            } else {
+                remainingRoles.joinToString(", ") { it.name }
+            }
+            val updatedMember = member.copy(
+                roleId = remainingRoleIds.firstOrNull(),
+                assignedRoleIdsJson = RolePermissionEngine.serializeRoleIds(remainingRoleIds),
+                disabledRoleIdsJson = RolePermissionEngine.serializeRoleIds(remainingDisabled),
+                roleNameSnapshot = nextRoleNameSnapshot,
+                updatedAt = now
+            )
+            val effectivePerms = RolePermissionEngine.effectivePermissionsForMember(updatedMember, rolesById)
+            roleRepository.updateMember(
+                updatedMember.copy(
+                    permissionsSnapshotJson = RolePermissionEngine.serializePermissions(effectivePerms)
+                )
+            )
+            roleRepository.logActivity(
+                TeamActivityLogEntity(
+                    actorMemberId = null,
+                    actorName = "Account Owner",
+                    roleId = role.id,
+                    roleNameSnapshot = role.name,
+                    activityScope = TeamActivityScope.ROLE_ADMIN,
+                    category = TeamActivityCategory.ROLE_MANAGEMENT,
+                    permissionKey = RolePermissionEngine.RM_PEOPLE_CHANGE,
+                    permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_CHANGE),
+                    actionTitle = "Removed Person from Role",
+                    actionDetails = "Removed ${member.fullName} from role \"${role.name}\".",
+                    targetName = member.fullName,
+                    timestamp = now
+                )
+            )
+            onDone("Removed ${member.fullName} from ${role.name}.")
+        }
+    }
+
+    /**
+     * Assigns one or more existing team members to this role, immediately granting its permissions.
+     */
+    fun assignMembersToRole(role: TeamRoleEntity, memberIds: Set<Long>, onDone: (String) -> Unit) {
+        if (memberIds.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val rolesById = uiState.value.roles.associate { it.role.id to it.role }
+            val targets = uiState.value.members.filter { it.id in memberIds }
+            var addedCount = 0
+            targets.forEach { member ->
+                val currentAssigned = RolePermissionEngine.memberAssignedRoleIds(member)
+                val nextAssigned = currentAssigned + role.id
+                val nextDisabled = RolePermissionEngine.memberDisabledRoleIds(member) - role.id
+                val assignedRoles = nextAssigned.mapNotNull { rolesById[it] }
+                val mergedNames = assignedRoles.joinToString(", ") { it.name }.ifBlank { role.name }
+                val updatedMember = member.copy(
+                    roleId = member.roleId ?: role.id,
+                    assignedRoleIdsJson = RolePermissionEngine.serializeRoleIds(nextAssigned),
+                    disabledRoleIdsJson = RolePermissionEngine.serializeRoleIds(nextDisabled),
+                    roleNameSnapshot = mergedNames,
+                    updatedAt = now
+                )
+                val effectivePerms = RolePermissionEngine.effectivePermissionsForMember(updatedMember, rolesById)
+                roleRepository.updateMember(
+                    updatedMember.copy(
+                        permissionsSnapshotJson = RolePermissionEngine.serializePermissions(effectivePerms)
+                    )
+                )
+                roleRepository.logActivity(
+                    TeamActivityLogEntity(
+                        actorMemberId = null,
+                        actorName = "Account Owner",
+                        roleId = role.id,
+                        roleNameSnapshot = role.name,
+                        activityScope = TeamActivityScope.ROLE_ADMIN,
+                        category = TeamActivityCategory.ROLE_MANAGEMENT,
+                        permissionKey = RolePermissionEngine.RM_PEOPLE_CHANGE,
+                        permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_CHANGE),
+                        actionTitle = "Assigned Person to Role",
+                        actionDetails = "Assigned ${member.fullName} to role \"${role.name}\" with full role permissions.",
+                        targetName = member.fullName,
+                        timestamp = now
+                    )
+                )
+                addedCount++
+            }
+            onDone(
+                if (addedCount == 1) {
+                    "Assigned ${targets.first().fullName} to ${role.name}."
+                } else {
+                    "Assigned $addedCount people to ${role.name}."
+                }
+            )
+        }
+    }
+
+    /**
+     * Records a live operational activity entry attributed to the currently signed-in owner or team member.
+     */
+    fun recordOperationalActivity(
+        actorMemberId: Long?,
+        actorName: String,
+        roleId: Long?,
+        roleNameSnapshot: String,
+        category: String,
+        permissionKey: String,
+        actionTitle: String,
+        actionDetails: String,
+        targetName: String
+    ) {
+        viewModelScope.launch {
+            roleRepository.logActivity(
+                TeamActivityLogEntity(
+                    actorMemberId = actorMemberId,
+                    actorName = actorName.ifBlank { "Account Owner" },
+                    roleId = roleId,
+                    roleNameSnapshot = roleNameSnapshot,
+                    activityScope = TeamActivityScope.MEMBER_ACTION,
+                    category = category,
+                    permissionKey = permissionKey,
+                    permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(permissionKey),
+                    actionTitle = actionTitle,
+                    actionDetails = actionDetails,
+                    targetName = targetName,
+                    timestamp = System.currentTimeMillis()
+                )
+            )
         }
     }
 }

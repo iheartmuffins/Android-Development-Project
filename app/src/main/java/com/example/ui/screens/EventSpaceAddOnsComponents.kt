@@ -835,6 +835,8 @@ fun SpaceFacilitiesServicesSection(
     title: String = "FACILITIES & SERVICES",
     enabled: Boolean,
     items: List<CatalogueItemEntity>,
+    canManageFacilities: Boolean = true,
+    canManageServices: Boolean = true,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleItemDisabled: (CatalogueItemEntity, Boolean) -> Unit,
     onViewItem: (CatalogueItemEntity) -> Unit,
@@ -843,6 +845,7 @@ fun SpaceFacilitiesServicesSection(
     onAddFacilityOrService: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val canManageAny = canManageFacilities || canManageServices
     SectionSurfaceCard(
         title = title,
         modifier = modifier.testTag("space_facilities_services_section")
@@ -864,11 +867,19 @@ fun SpaceFacilitiesServicesSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Switch(
-                checked = enabled,
-                onCheckedChange = onToggleEnabled,
-                modifier = Modifier.testTag("enable_facilities_services_switch")
-            )
+            if (canManageAny) {
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggleEnabled,
+                    modifier = Modifier.testTag("enable_facilities_services_switch")
+                )
+            } else {
+                StatusBadgePill(
+                    label = if (enabled) "Enabled" else "Disabled",
+                    containerColor = if (enabled) StatusActiveContainer else StatusDisabledContainer,
+                    contentColor = if (enabled) StatusActive else StatusDisabled
+                )
+            }
         }
 
         AnimatedVisibility(visible = enabled) {
@@ -886,8 +897,14 @@ fun SpaceFacilitiesServicesSection(
                     )
                 } else {
                     items.forEach { item ->
+                        val canManageThisItem = if (item.category == CatalogueCategory.FACILITY) {
+                            canManageFacilities
+                        } else {
+                            canManageServices
+                        }
                         SpaceFacilityServiceCard(
                             item = item,
+                            canManage = canManageThisItem,
                             onToggleDisabled = { disabledNow -> onToggleItemDisabled(item, disabledNow) },
                             onViewClick = { onViewItem(item) },
                             onAlterClick = { onAlterItem(item) },
@@ -896,21 +913,28 @@ fun SpaceFacilitiesServicesSection(
                     }
                 }
 
-                // Bottom full-width button -> Icon + descriptive words
-                Button(
-                    onClick = onAddFacilityOrService,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("add_facility_service_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Add Facility / Service", fontWeight = FontWeight.Bold)
+                if (canManageAny) {
+                    val addButtonLabel = when {
+                        canManageFacilities && canManageServices -> "Add Facility / Service"
+                        canManageFacilities -> "Add Facility"
+                        else -> "Add Service"
+                    }
+                    // Bottom full-width button -> Icon + descriptive words
+                    Button(
+                        onClick = onAddFacilityOrService,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("add_facility_service_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(addButtonLabel, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -920,6 +944,7 @@ fun SpaceFacilitiesServicesSection(
 @Composable
 private fun SpaceFacilityServiceCard(
     item: CatalogueItemEntity,
+    canManage: Boolean = true,
     onToggleDisabled: (Boolean) -> Unit,
     onViewClick: () -> Unit,
     onAlterClick: () -> Unit,
@@ -996,18 +1021,20 @@ private fun SpaceFacilityServiceCard(
                     )
                 }
 
-                Switch(
-                    checked = isActive,
-                    onCheckedChange = { activeNow -> onToggleDisabled(!activeNow) },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = StatusActive,
-                        checkedTrackColor = StatusActiveContainer
-                    ),
-                    modifier = Modifier.testTag("facility_toggle_switch_${item.id}")
-                )
+                if (canManage) {
+                    Switch(
+                        checked = isActive,
+                        onCheckedChange = { activeNow -> onToggleDisabled(!activeNow) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = StatusActive,
+                            checkedTrackColor = StatusActiveContainer
+                        ),
+                        modifier = Modifier.testTag("facility_toggle_switch_${item.id}")
+                    )
+                }
             }
 
-            // Uniform 1/3-width action row (Words ONLY): View | Alter | Delete
+            // Action row: remove Alter/Delete when user lacks manage permission
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1022,30 +1049,32 @@ private fun SpaceFacilityServiceCard(
                 ) {
                     Text("View", maxLines = 1, softWrap = false)
                 }
-                OutlinedButton(
-                    onClick = onAlterClick,
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .testTag("facility_alter_btn_${item.id}")
-                ) {
-                    Text("Alter", maxLines = 1, softWrap = false)
-                }
-                OutlinedButton(
-                    onClick = onDeleteClick,
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .testTag("facility_delete_btn_${item.id}")
-                ) {
-                    Text(
-                        text = "Delete",
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                if (canManage) {
+                    OutlinedButton(
+                        onClick = onAlterClick,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .testTag("facility_alter_btn_${item.id}")
+                    ) {
+                        Text("Alter", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = onDeleteClick,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .testTag("facility_delete_btn_${item.id}")
+                    ) {
+                        Text(
+                            text = "Delete",
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

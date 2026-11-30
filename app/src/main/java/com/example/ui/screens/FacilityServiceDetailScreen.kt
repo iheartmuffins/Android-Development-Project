@@ -46,6 +46,7 @@ import com.example.data.model.CatalogueCategory
 import com.example.data.model.CatalogueItemEntity
 import com.example.data.model.CataloguePricingMode
 import com.example.ui.components.SectionSurfaceCard
+import com.example.ui.components.SpecificationsTable
 import com.example.ui.components.StatusBadgePill
 import com.example.ui.components.VenuePhotoCarousel
 import com.example.ui.theme.StatusActive
@@ -66,6 +67,7 @@ fun FacilityServiceDetailScreen(
     onNavigateBack: () -> Unit,
     onAlterItem: () -> Unit,
     onToggleDisabled: (Boolean) -> Unit,
+    canManage: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val isActive = !item.isDisabled
@@ -115,14 +117,16 @@ fun FacilityServiceDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = onAlterItem,
-                        modifier = Modifier.testTag("facility_detail_top_alter_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Alter Facility or Service"
-                        )
+                    if (canManage) {
+                        IconButton(
+                            onClick = onAlterItem,
+                            modifier = Modifier.testTag("facility_detail_top_alter_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Alter Facility or Service"
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -131,34 +135,36 @@ fun FacilityServiceDetailScreen(
             )
         },
         bottomBar = {
-            Surface(
-                tonalElevation = 8.dp,
-                shadowElevation = 8.dp,
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+            if (canManage) {
+                Surface(
+                    tonalElevation = 8.dp,
+                    shadowElevation = 8.dp,
+                    color = MaterialTheme.colorScheme.surface
                 ) {
-                    Button(
-                        onClick = onAlterItem,
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("facility_detail_alter_btn")
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Alter ${if (isFacility) "Facility" else "Service"}",
-                            fontWeight = FontWeight.Bold
-                        )
+                        Button(
+                            onClick = onAlterItem,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("facility_detail_alter_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Alter ${if (isFacility) "Facility" else "Service"}",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -203,15 +209,17 @@ fun FacilityServiceDetailScreen(
                             }
                         }
 
-                        Switch(
-                            checked = isActive,
-                            onCheckedChange = { activeNow -> onToggleDisabled(!activeNow) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = StatusActive,
-                                checkedTrackColor = StatusActiveContainer
-                            ),
-                            modifier = Modifier.testTag("facility_detail_active_switch")
-                        )
+                        if (canManage) {
+                            Switch(
+                                checked = isActive,
+                                onCheckedChange = { activeNow -> onToggleDisabled(!activeNow) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = StatusActive,
+                                    checkedTrackColor = StatusActiveContainer
+                                ),
+                                modifier = Modifier.testTag("facility_detail_active_switch")
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -265,36 +273,20 @@ fun FacilityServiceDetailScreen(
 
             item {
                 SectionSurfaceCard(title = "3. SPECIFICATIONS") {
-                    if (specs.isEmpty()) {
+                    val specRows = remember(specs) {
+                        specs.entries.map { it.key to it.value }
+                    }
+                    if (specRows.isEmpty()) {
                         Text(
                             text = "No specifications configured.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            specs.forEach { (label, value) ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = value,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1.5f)
-                                    )
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                            }
-                        }
+                        SpecificationsTable(
+                            rows = specRows,
+                            testTagPrefix = "facility_detail_specs_table"
+                        )
                     }
                 }
             }

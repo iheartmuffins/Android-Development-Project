@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
@@ -44,6 +45,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +57,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,14 +67,15 @@ import com.example.R
 import com.example.data.model.CatalogueCategory
 import com.example.data.model.CatalogueItemEntity
 import com.example.data.model.EventSpaceEntity
-import com.example.data.model.HostTypeOptions
 import com.example.data.model.UserProfileEntity
 import com.example.data.schedule.ScheduleSlotCalculator
 import com.example.ui.components.HelpTooltipButton
 import com.example.ui.components.ProfileAvatar
 import com.example.ui.components.SectionSurfaceCard
+import com.example.ui.components.SpecificationsTable
 import com.example.ui.components.StatusBadgePill
 import com.example.ui.components.VenuePhotoCarousel
+import com.example.ui.location.VenueLocationHelper
 import com.example.ui.theme.StatusDisabled
 import com.example.ui.theme.StatusDisabledContainer
 import com.example.ui.theme.StatusNegotiation
@@ -91,12 +95,14 @@ fun CustomerSpaceDetailScreen(
     onViewOwnerProfile: () -> Unit = {},
     linkedSpaces: List<EventSpaceEntity> = emptyList(),
     linkedCatalogueItems: List<CatalogueItemEntity> = emptyList(),
+    isOwnListing: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     BackHandler {
         onNavigateBack()
     }
 
+    val context = LocalContext.current
     val windows = remember(space.operatingWindowsJson) {
         ScheduleSlotCalculator.parseWindowsJson(space.operatingWindowsJson)
     }
@@ -159,35 +165,67 @@ fun CustomerSpaceDetailScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    // Full-width row button -> Icon + descriptive words
-                    Button(
-                        onClick = onPlaceBid,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("customer_place_bid_btn"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(
-                            imageVector = if (space.isBiddingEnabled) {
-                                Icons.Default.Gavel
-                            } else {
-                                Icons.Default.EventAvailable
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (space.isBiddingEnabled) {
-                                stringResource(R.string.action_place_bid)
-                            } else {
-                                stringResource(R.string.action_request_booking)
-                            },
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (isOwnListing) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("own_listing_bidding_blocked_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "This is your own listing. Owners cannot place bids on their own event spaces.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    } else {
+                        // Full-width row button -> Icon + descriptive words
+                        Button(
+                            onClick = onPlaceBid,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("customer_place_bid_btn"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(
+                                imageVector = if (space.isBiddingEnabled) {
+                                    Icons.Default.Gavel
+                                } else {
+                                    Icons.Default.EventAvailable
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (space.isBiddingEnabled) {
+                                    stringResource(R.string.action_place_bid)
+                                } else {
+                                    stringResource(R.string.action_request_booking)
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -315,11 +353,6 @@ fun CustomerSpaceDetailScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                StatusBadgePill(
-                                    label = ownerProfile.hostType.ifBlank { HostTypeOptions.INDIVIDUAL },
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
                                 val sublineParts = buildList {
                                     if (ownerProfile.city.isNotBlank()) add(ownerProfile.city)
                                     add(
@@ -344,45 +377,26 @@ fun CustomerSpaceDetailScreen(
                 }
             }
 
-            // SECTION 2: Specifications
+            // SECTION 2: Unified Bordered 2-Column Specifications Table
             item {
                 SectionSurfaceCard(title = "SPECIFICATIONS") {
-                    CustomerKeyValueRow("Space Type", space.spaceType)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    CustomerKeyValueRow("Guest Capacity", "Up to ${space.capacity} people")
-
-                    if (space.customSpecifications.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val specRows = remember(space.spaceType, space.capacity, space.customSpecifications) {
+                        buildList {
+                            add("Space Type" to space.spaceType)
+                            add("Guest Capacity" to "Up to ${space.capacity} people")
                             space.customSpecifications.forEach { (label, value) ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = value,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1.4f)
-                                    )
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                if (label.isNotBlank()) add(label to value)
                             }
                         }
                     }
+                    SpecificationsTable(
+                        rows = specRows,
+                        testTagPrefix = "customer_detail_specs_table"
+                    )
                 }
             }
 
-            // SECTION 3: Location
+            // SECTION 3: Location (with conditional Google Maps View Location button when GPS-tagged)
             item {
                 SectionSurfaceCard(title = "LOCATION") {
                     Row(verticalAlignment = Alignment.Top) {
@@ -398,6 +412,40 @@ fun CustomerSpaceDetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                    }
+
+                    val lat = space.latitude
+                    val lng = space.longitude
+                    if (lat != null && lng != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        // Full-width row button -> Icon + descriptive words
+                        OutlinedButton(
+                            onClick = {
+                                VenueLocationHelper.openInGoogleMaps(
+                                    context = context,
+                                    latitude = lat,
+                                    longitude = lng,
+                                    label = space.name.ifBlank { space.address }
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("customer_detail_view_location_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Map,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "View Location",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

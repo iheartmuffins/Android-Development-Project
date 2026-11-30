@@ -30,6 +30,8 @@ data class EventSpaceEntity(
     val capacity: Int = 50,
     val customSpecifications: Map<String, String> = emptyMap(),
     val address: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     val operatingWindowsJson: String = "", // JSON list of OperatingWindow
     val slotDurationAmount: Int = 60,
     val slotDurationUnit: String = "MINUTES", // "MINUTES" or "HOURS"
@@ -62,6 +64,9 @@ data class EventSpaceEntity(
     fun linkedAdditionalSpaceIds(): List<Long> = AddOnJsonCodec.parseLongList(linkedAdditionalSpaceIdsJson)
 
     fun linkedCatalogueItemIds(): List<Long> = AddOnJsonCodec.parseLongList(linkedCatalogueItemIdsJson)
+
+    val hasGpsCoordinates: Boolean
+        get() = latitude != null && longitude != null
 }
 
 /**

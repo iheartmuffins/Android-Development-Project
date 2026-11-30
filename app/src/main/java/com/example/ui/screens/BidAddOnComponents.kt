@@ -1,15 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,19 +22,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Domain
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +61,6 @@ import com.example.ui.components.VenueCoverImage
 import com.example.ui.customer.DraftAddOnUiItem
 import com.example.ui.theme.StatusActive
 import com.example.ui.theme.StatusActiveContainer
-import com.example.ui.theme.StatusDisabled
-import com.example.ui.theme.StatusDisabledContainer
 import java.util.Locale
 
 /**
@@ -277,9 +282,13 @@ private fun SavedBidAddOnSummaryCard(
 
 /**
  * Customer Additional Questions Response Section on Place a Bid.
- * Locked read-only after submission (not editable during Bid Management / Negotiation).
+ * - Collapsible card with an answered/X progress indicator and a "Y mandatory" pill
+ *   that disappears once all mandatory questions are filled.
+ * - Questions are numbered (1., 2., ...) and cleanly bounded by horizontal divider lines.
+ * - Fixed-answer options render each in its own full-width single row with RadioButton
+ *   (single-select) or Checkbox (multi-select).
+ * - Locked read-only after submission (not editable during Bid Management / Negotiation).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BidCustomQuestionsSection(
     sectionNumber: Int,
@@ -291,101 +300,242 @@ fun BidCustomQuestionsSection(
 ) {
     if (questions.isEmpty()) return
 
-    SectionSurfaceCard(
-        title = "$sectionNumber. ADDITIONAL QUESTIONS FROM VENUE OWNER",
-        modifier = modifier.testTag("bid_custom_questions_section")
-    ) {
-        Text(
-            text = "Please answer these venue-specific questions now. Answers are read-only once submitted.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+    var expanded by remember { mutableStateOf(false) }
 
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            questions.forEach { q ->
-                val currentAnswer = answers[q.id]
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val totalCount = questions.size
+    val answeredCount = remember(questions, answers) {
+        questions.count { q -> isCustomQuestionAnswered(q, answers[q.id]) }
+    }
+    val remainingMandatoryCount = remember(questions, answers) {
+        questions.count { q -> q.isRequired && !isCustomQuestionAnswered(q, answers[q.id]) }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("bid_custom_questions_section")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Collapsible Header Row with answered/X indicator & disappearing Y mandatory tag
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(16.dp)
+                    .testTag("bid_custom_questions_toggle"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "$sectionNumber. ADDITIONAL QUESTIONS FROM VENUE OWNER",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (q.isRequired) "${q.questionText} *" else q.questionText,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
                         StatusBadgePill(
-                            label = if (q.isRequired) "Required" else "Optional",
-                            containerColor = if (q.isRequired) MaterialTheme.colorScheme.primaryContainer else StatusDisabledContainer,
-                            contentColor = if (q.isRequired) MaterialTheme.colorScheme.onPrimaryContainer else StatusDisabled
-                        )
-                    }
-
-                    if (q.kind == CustomQuestionKind.OPEN) {
-                        val kbType = if (q.openAnswerType == OpenAnswerType.NUMBER) {
-                            KeyboardType.Decimal
-                        } else {
-                            KeyboardType.Text
-                        }
-                        val isLong = q.openAnswerType == OpenAnswerType.LONG_TEXT
-                        OutlinedTextField(
-                            value = currentAnswer?.openAnswerText ?: "",
-                            onValueChange = { onOpenAnswerChanged(q, it) },
-                            placeholder = {
-                                Text(
-                                    when (q.openAnswerType) {
-                                        OpenAnswerType.NUMBER -> "Enter a number..."
-                                        OpenAnswerType.LONG_TEXT -> "Enter detailed answer..."
-                                        else -> "Enter your answer..."
-                                    }
-                                )
+                            label = "$answeredCount/$totalCount",
+                            containerColor = if (answeredCount == totalCount) {
+                                StatusActive
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
                             },
-                            keyboardOptions = KeyboardOptions(keyboardType = kbType),
-                            singleLine = !isLong,
-                            minLines = if (isLong) 3 else 1,
-                            maxLines = if (isLong) 5 else 1,
+                            contentColor = if (answeredCount == totalCount) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            }
+                        )
+                        if (remainingMandatoryCount > 0) {
+                            StatusBadgePill(
+                                label = "$remainingMandatoryCount mandatory",
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse additional questions" else "Expand additional questions",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                ) {
+                    Text(
+                        text = "Please answer these venue-specific questions now. Answers are read-only once submitted.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Top horizontal line marking where Question 1 starts
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+
+                    questions.forEachIndexed { index, q ->
+                        val currentAnswer = answers[q.id]
+                        val isAnswered = isCustomQuestionAnswered(q, currentAnswer)
+
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("bid_question_open_input_${q.id}")
-                        )
-                    } else {
-                        Text(
-                            text = if (q.allowMultipleSelections) "Select one or more options:" else "Select one option:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val selectedOptions = currentAnswer?.selectedOptions.orEmpty()
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(vertical = 14.dp)
+                                .testTag("bid_question_block_${q.id}"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            q.fixedOptions.forEach { option ->
-                                val isSelected = option in selectedOptions
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { onFixedOptionToggled(q, option) },
-                                    label = { Text(option) },
-                                    leadingIcon = null,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = isSelected,
-                                        selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                        selectedBorderWidth = 1.dp
-                                    ),
-                                    modifier = Modifier.testTag("bid_question_opt_${q.id}_$option")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = "${index + 1}. ${q.questionText}${if (q.isRequired) " *" else ""}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
+                                StatusBadgePill(
+                                    label = if (q.isRequired) "Mandatory" else "Optional",
+                                    containerColor = when {
+                                        q.isRequired && isAnswered -> StatusActive
+                                        q.isRequired -> MaterialTheme.colorScheme.errorContainer
+                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    contentColor = when {
+                                        q.isRequired && isAnswered -> MaterialTheme.colorScheme.onPrimary
+                                        q.isRequired -> MaterialTheme.colorScheme.onErrorContainer
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
+
+                            if (q.kind == CustomQuestionKind.OPEN) {
+                                val kbType = if (q.openAnswerType == OpenAnswerType.NUMBER) {
+                                    KeyboardType.Decimal
+                                } else {
+                                    KeyboardType.Text
+                                }
+                                val isLong = q.openAnswerType == OpenAnswerType.LONG_TEXT
+                                OutlinedTextField(
+                                    value = currentAnswer?.openAnswerText ?: "",
+                                    onValueChange = { onOpenAnswerChanged(q, it) },
+                                    placeholder = {
+                                        Text(
+                                            when (q.openAnswerType) {
+                                                OpenAnswerType.NUMBER -> "Enter a number..."
+                                                OpenAnswerType.LONG_TEXT -> "Enter detailed answer..."
+                                                else -> "Enter your answer..."
+                                            }
+                                        )
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = kbType),
+                                    singleLine = !isLong,
+                                    minLines = if (isLong) 3 else 1,
+                                    maxLines = if (isLong) 5 else 1,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("bid_question_open_input_${q.id}")
+                                )
+                            } else {
+                                Text(
+                                    text = if (q.allowMultipleSelections) {
+                                        "Select one or more answers:"
+                                    } else {
+                                        "Select one answer:"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val selectedOptions = currentAnswer?.selectedOptions.orEmpty()
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    q.fixedOptions.forEach { option ->
+                                        val isSelected = option in selectedOptions
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { onFixedOptionToggled(q, option) }
+                                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                                .testTag("bid_question_opt_${q.id}_$option"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (q.allowMultipleSelections) {
+                                                Checkbox(
+                                                    checked = isSelected,
+                                                    onCheckedChange = { onFixedOptionToggled(q, option) }
+                                                )
+                                            } else {
+                                                RadioButton(
+                                                    selected = isSelected,
+                                                    onClick = { onFixedOptionToggled(q, option) }
+                                                )
+                                            }
+                                            Text(
+                                                text = option,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
+
+                        // Horizontal line marking where this question ends (and next question starts)
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+private fun isCustomQuestionAnswered(
+    question: CustomQuestionConfig,
+    answer: CustomQuestionAnswerSnapshot?
+): Boolean {
+    if (answer == null) return false
+    return if (question.kind == CustomQuestionKind.OPEN) {
+        val trimmed = answer.openAnswerText.trim()
+        if (question.openAnswerType == OpenAnswerType.NUMBER) {
+            trimmed.toDoubleOrNull() != null
+        } else {
+            trimmed.isNotEmpty()
+        }
+    } else {
+        answer.selectedOptions.isNotEmpty()
     }
 }

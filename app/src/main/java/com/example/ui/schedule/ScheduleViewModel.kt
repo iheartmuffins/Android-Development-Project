@@ -8,9 +8,11 @@ import com.example.data.model.DateOverrideEntity
 import com.example.data.model.EventSpaceEntity
 import com.example.data.model.OperatingWindow
 import com.example.data.model.SlotOverrideEntity
+import com.example.data.model.TeamActivityCategory
 import com.example.data.repository.BidRepository
 import com.example.data.repository.EventSpaceRepository
 import com.example.data.repository.ScheduleRepository
+import com.example.data.roles.RolePermissionEngine
 import com.example.data.schedule.DaySummaryCardModel
 import com.example.data.schedule.EffectiveDayConfig
 import com.example.data.schedule.GeneratedSlotItem
@@ -103,6 +105,14 @@ class ScheduleViewModel(
     private val scheduleRepository: ScheduleRepository,
     private val bidRepository: BidRepository
 ) : ViewModel() {
+
+    var operationalAuditLogger: ((
+        category: String,
+        permissionKey: String,
+        actionTitle: String,
+        actionDetails: String,
+        targetName: String
+    ) -> Unit)? = null
 
     private val _activeSpaceId = MutableStateFlow<Long?>(null)
     private val _selectedDateIso = MutableStateFlow(ScheduleSlotCalculator.todayUtcIso())
@@ -548,6 +558,21 @@ class ScheduleViewModel(
                 )
             }
             _dayConfigDraft.value = _dayConfigDraft.value.copy(isSaving = false)
+            operationalAuditLogger?.invoke(
+                TeamActivityCategory.DATE_MANAGEMENT,
+                if (priceOverride != null || minBidOverride != null) {
+                    RolePermissionEngine.DM_DAY_PRICING
+                } else if (windowsOverride != null) {
+                    RolePermissionEngine.DM_DAY_WINDOWS
+                } else if (slotAmountOverride != null) {
+                    RolePermissionEngine.DM_DAY_SLOTS_CONFIG
+                } else {
+                    RolePermissionEngine.DM_DAY_ACTIVE
+                },
+                "Updated Day Schedule",
+                "Saved schedule configuration for ${space.name} on $dateIso (${if (draft.isOpen) "Open" else "Closed"}).",
+                "${space.name} • $dateIso"
+            )
             onSaved()
         }
         return true
@@ -560,6 +585,13 @@ class ScheduleViewModel(
             scheduleRepository.resetDateOverride(space.id, dateIso)
             val defaultConfig = ScheduleSlotCalculator.resolveEffectiveConfig(space, dateIso, null)
             applyConfigToDraft(defaultConfig)
+            operationalAuditLogger?.invoke(
+                TeamActivityCategory.DATE_MANAGEMENT,
+                RolePermissionEngine.DM_DAY_RESET,
+                "Reset Day Schedule",
+                "Restored ${space.name} schedule on $dateIso back to space defaults.",
+                "${space.name} • $dateIso"
+            )
             onResetComplete()
         }
     }
@@ -574,6 +606,13 @@ class ScheduleViewModel(
                 startTime = startTime,
                 endTime = endTime,
                 isEnabled = enabled
+            )
+            operationalAuditLogger?.invoke(
+                TeamActivityCategory.DATE_MANAGEMENT,
+                RolePermissionEngine.DM_MANAGE_SLOTS,
+                if (enabled) "Enabled Time Slot" else "Disabled Time Slot",
+                "${if (enabled) "Enabled" else "Disabled"} slot $startTime–$endTime for ${space.name} on $dateIso.",
+                "${space.name} • $dateIso"
             )
         }
     }

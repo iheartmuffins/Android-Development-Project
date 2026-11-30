@@ -48,7 +48,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.EventSpaceEntity
-import com.example.data.model.HostTypeOptions
 import com.example.data.model.UserProfileEntity
 import com.example.ui.components.HelpTooltipButton
 import com.example.ui.components.ProfileAvatar
@@ -184,11 +183,6 @@ fun OwnerPublicProfileScreen(
                                 text = ownerProfile.displayName.ifBlank { "Venue Owner" },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
-                            )
-                            StatusBadgePill(
-                                label = ownerProfile.hostType.ifBlank { HostTypeOptions.INDIVIDUAL },
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             if (ownerProfile.city.isNotBlank()) {
                                 Row(

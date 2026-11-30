@@ -38,6 +38,8 @@ data class EventSpaceFormSnapshot(
     val capacity: String = "50",
     val customSpecs: List<Pair<String, String>> = emptyList(),
     val address: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     val operatingWindows: List<OperatingWindow> = emptyList(),
     val slotDurationAmount: String = "60",
     val slotDurationUnit: String = "MINUTES",
@@ -70,6 +72,8 @@ data class EventSpaceFormState(
     val capacityError: String? = null,
     val customSpecs: List<Pair<String, String>> = emptyList(),
     val address: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     val operatingWindows: List<OperatingWindow> = listOf(
         OperatingWindow(startTime = "09:00", endTime = "17:00", daysOfWeek = listOf("MON", "TUE", "WED", "THU", "FRI"))
     ),
@@ -103,6 +107,8 @@ data class EventSpaceFormState(
         capacity = capacity,
         customSpecs = customSpecs,
         address = address,
+        latitude = latitude,
+        longitude = longitude,
         operatingWindows = operatingWindows,
         slotDurationAmount = slotDurationAmount,
         slotDurationUnit = slotDurationUnit,
@@ -187,7 +193,12 @@ class EventSpaceViewModel(
         }
     }
 
-    fun initFormForCreate() {
+    fun initFormForCreate(
+        defaultCurrency: String = "USD",
+        defaultSlotDurationAmount: Int = 60,
+        defaultSlotDurationUnit: String = "MINUTES",
+        defaultBiddingEnabled: Boolean = true
+    ) {
         val defaultWindows = listOf(
             OperatingWindow(
                 id = "default_win_1",
@@ -199,7 +210,11 @@ class EventSpaceViewModel(
         val initial = EventSpaceFormState(
             isEditMode = false,
             currentStep = 0,
-            operatingWindows = defaultWindows
+            operatingWindows = defaultWindows,
+            currency = defaultCurrency.trim().uppercase().ifBlank { "USD" },
+            slotDurationAmount = defaultSlotDurationAmount.coerceAtLeast(1).toString(),
+            slotDurationUnit = if (defaultSlotDurationUnit == "HOURS") "HOURS" else "MINUTES",
+            isBiddingEnabled = defaultBiddingEnabled
         )
         _formState.value = initial.copy(initialSnapshot = initial.toSnapshot())
     }
@@ -224,6 +239,8 @@ class EventSpaceViewModel(
             capacity = space.capacity.toString(),
             customSpecs = specsList,
             address = space.address,
+            latitude = space.latitude,
+            longitude = space.longitude,
             operatingWindows = effectiveWindows,
             slotDurationAmount = space.slotDurationAmount.toString(),
             slotDurationUnit = space.slotDurationUnit,
@@ -336,6 +353,31 @@ class EventSpaceViewModel(
 
     fun updateAddress(address: String) {
         _formState.value = _formState.value.copy(address = address)
+    }
+
+    fun updateGpsCoordinates(
+        latitude: Double,
+        longitude: Double,
+        suggestedAddress: String? = null
+    ) {
+        val current = _formState.value
+        val nextAddress = if (current.address.isBlank() && !suggestedAddress.isNullOrBlank()) {
+            suggestedAddress
+        } else {
+            current.address
+        }
+        _formState.value = current.copy(
+            address = nextAddress,
+            latitude = latitude,
+            longitude = longitude
+        )
+    }
+
+    fun clearGpsCoordinates() {
+        _formState.value = _formState.value.copy(
+            latitude = null,
+            longitude = null
+        )
     }
 
     fun addOperatingWindow(
@@ -568,6 +610,8 @@ class EventSpaceViewModel(
             capacity = capInt ?: 50,
             customSpecifications = specsMap,
             address = state.address.trim(),
+            latitude = state.latitude,
+            longitude = state.longitude,
             operatingWindowsJson = windowsJson,
             slotDurationAmount = slotAmount ?: 60,
             slotDurationUnit = state.slotDurationUnit,

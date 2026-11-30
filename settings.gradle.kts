@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "VenueOps"
+rootProject.name = "VenueBay"
 
 include(":app")

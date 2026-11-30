@@ -29,11 +29,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Domain
-import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,10 +43,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,14 +68,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.PeriodAddOnType
 import com.example.ui.components.StatusBadgePill
-import com.example.ui.components.VenueCoverImage
 import com.example.ui.components.VenuePhotoCarousel
 import com.example.ui.customer.CustomerBiddingViewModel
 import com.example.ui.customer.DraftAddOnUiItem
 import com.example.ui.theme.StatusActive
-import com.example.ui.theme.StatusActiveContainer
-import com.example.ui.theme.StatusError
-import com.example.ui.theme.StatusErrorContainer
 import java.util.Locale
 
 enum class BidAddOnPickerMode {
@@ -95,6 +86,294 @@ enum class BidAddOnPickerMode {
  * Column ratio: ~35% Left (selectable rows of spaces or facilities/services) / ~65% Right (active tab panel).
  * Supports deep-linking directly to a specific row & tab when opened from a saved summary card on Place a Bid.
  */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun NegotiationAddOnSelectionScreen(
+    viewModel: com.example.ui.negotiation.NegotiationViewModel,
+    mode: BidAddOnPickerMode,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.reviewUiState.collectAsStateWithLifecycle()
+    val draft = uiState.alterationDraft
+
+    val items = remember(uiState.alterationAvailableAddOns, mode) {
+        when (mode) {
+            BidAddOnPickerMode.ADDITIONAL_SPACES ->
+                uiState.alterationAvailableAddOns.filter { it.addOnType == PeriodAddOnType.LINKED_SPACE }
+            BidAddOnPickerMode.FACILITIES_AND_SERVICES ->
+                uiState.alterationAvailableAddOns.filter { it.addOnType != PeriodAddOnType.LINKED_SPACE }
+        }
+    }
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedItemKey by remember(items.map { it.key }) {
+        mutableStateOf(items.firstOrNull()?.key)
+    }
+
+    val selectedItem = items.firstOrNull { it.key == selectedItemKey } ?: items.firstOrNull()
+
+    var draftSelectedSlots by remember(selectedItem?.key) {
+        mutableStateOf(
+            selectedItem?.let { item ->
+                if (item.selectedSlotStartTimes.isNotEmpty()) {
+                    item.selectedSlotStartTimes
+                } else {
+                    item.slotOptions.filter { it.isAvailable }.map { it.startTime }
+                }
+            }.orEmpty()
+        )
+    }
+    var draftTotalOfferText by remember(selectedItem?.key) {
+        mutableStateOf(
+            selectedItem?.let { item ->
+                if (item.isEnabledByCustomer && item.offerText.isNotBlank()) {
+                    item.offerText
+                } else {
+                    val live = viewModel.calculateAlterationAddOnStartingPrice(
+                        item.key,
+                        if (item.selectedSlotStartTimes.isNotEmpty()) {
+                            item.selectedSlotStartTimes
+                        } else {
+                            item.slotOptions.filter { it.isAvailable }.map { it.startTime }
+                        }
+                    )
+                    if (live > 0.0) String.format(Locale.US, "%.2f", live) else "0.00"
+                }
+            }.orEmpty()
+        )
+    }
+    var hasUserEditedOffer by remember(selectedItem?.key) {
+        mutableStateOf(selectedItem?.isEnabledByCustomer == true)
+    }
+    var validationError by remember(selectedItem?.key) { mutableStateOf<String?>(null) }
+
+    val liveStartingPrice = remember(selectedItem?.key, draftSelectedSlots, uiState.alterationAvailableAddOns) {
+        selectedItem?.let { viewModel.calculateAlterationAddOnStartingPrice(it.key, draftSelectedSlots) } ?: 0.0
+    }
+    LaunchedEffect(selectedItem?.key, draftSelectedSlots, liveStartingPrice) {
+        val item = selectedItem ?: return@LaunchedEffect
+        if (!item.isBiddingEnabled || !hasUserEditedOffer) {
+            draftTotalOfferText = String.format(Locale.US, "%.2f", liveStartingPrice)
+        }
+    }
+
+    val pageTitle = when (mode) {
+        BidAddOnPickerMode.ADDITIONAL_SPACES -> "Add Additional Event Space"
+        BidAddOnPickerMode.FACILITIES_AND_SERVICES -> "Add Facility / Service"
+    }
+
+    BackHandler {
+        onNavigateBack()
+    }
+
+    Scaffold(
+        modifier = modifier.testTag("negotiation_addon_selection_screen"),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = pageTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val modePrefix = if (uiState.isOwnerView) "OWNER / SELLER MODE" else "CUSTOMER MODE"
+                        val dateDisplay = draft?.dateIso?.let {
+                            com.example.data.schedule.ScheduleSlotCalculator.formatFullDateDisplay(it)
+                        } ?: ""
+                        Text(
+                            text = "$modePrefix • $dateDisplay",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (uiState.isOwnerView) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.testTag("negotiation_addon_selection_back_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to Edit Booking Period"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .navigationBarsPadding()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            if (items.isEmpty() || selectedItem == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (draft?.selectedSlotStartTimes.isNullOrEmpty()) {
+                            "Select at least one time slot on the main event space first."
+                        } else {
+                            "No additional options are currently enabled for this event space."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(0.35f)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .testTag("negotiation_addon_picker_left_list"),
+                        contentPadding = PaddingValues(0.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        items(items, key = { it.key }) { item ->
+                            AddOnPickerLeftRow(
+                                item = item,
+                                isSelected = item.key == selectedItem.key,
+                                onClick = {
+                                    selectedItemKey = item.key
+                                    validationError = null
+                                }
+                            )
+                        }
+                    }
+
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Column(
+                        modifier = Modifier
+                            .weight(0.65f)
+                            .fillMaxHeight()
+                            .testTag("negotiation_addon_picker_right_pane")
+                    ) {
+                        val switchLabels = listOf("Details", "Pricing")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .background(MaterialTheme.colorScheme.surface),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            switchLabels.forEachIndexed { index, label ->
+                                val isActiveTab = selectedTab == index
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .background(
+                                            if (isActiveTab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                                        )
+                                        .clickable { selectedTab = index }
+                                        .testTag(
+                                            if (index == 0) "negotiation_addon_tab_details" else "negotiation_addon_tab_pricing"
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isActiveTab) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isActiveTab) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (index < switchLabels.lastIndex) {
+                                    VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (selectedTab == 0) {
+                                AddOnPickerDetailsPane(
+                                    item = selectedItem,
+                                    onOpenPricingTab = { selectedTab = 1 }
+                                )
+                            } else {
+                                AddOnPickerPricingPane(
+                                    item = selectedItem,
+                                    selectedSlotStarts = draftSelectedSlots,
+                                    liveStartingPrice = liveStartingPrice,
+                                    totalOfferText = draftTotalOfferText,
+                                    validationError = validationError,
+                                    onToggleSlot = { startTime ->
+                                        validationError = null
+                                        val set = draftSelectedSlots.toMutableSet()
+                                        if (!set.add(startTime)) set.remove(startTime)
+                                        draftSelectedSlots = selectedItem.slotOptions
+                                            .filter { it.startTime in set }
+                                            .map { it.startTime }
+                                    },
+                                    onSelectAllAvailable = {
+                                        validationError = null
+                                        draftSelectedSlots = selectedItem.slotOptions.map { it.startTime }
+                                    },
+                                    onOfferTextChanged = { text ->
+                                        hasUserEditedOffer = true
+                                        validationError = null
+                                        draftTotalOfferText = text
+                                    },
+                                    onSave = {
+                                        val error = viewModel.saveAlterationAddOnFromPicker(
+                                            key = selectedItem.key,
+                                            selectedSlotStartTimes = draftSelectedSlots,
+                                            offerText = draftTotalOfferText
+                                        )
+                                        if (error != null) {
+                                            validationError = error
+                                        } else {
+                                            onNavigateBack()
+                                        }
+                                    },
+                                    onRemove = {
+                                        viewModel.removeAlterationAddOnFromPicker(selectedItem.key)
+                                        onNavigateBack()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BidAddOnSelectionScreen(
@@ -228,35 +507,6 @@ fun BidAddOnSelectionScreen(
                 .navigationBarsPadding()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // Top 2-Tab Bar: Details | Pricing & Bids
-            PrimaryTabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = {
-                        Text(
-                            text = "Details",
-                            fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium
-                        )
-                    },
-                    modifier = Modifier.testTag("addon_picker_tab_details")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = {
-                        Text(
-                            text = "Pricing & Bids",
-                            fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium
-                        )
-                    },
-                    modifier = Modifier.testTag("addon_picker_tab_pricing")
-                )
-            }
-
             if (items.isEmpty() || selectedItem == null) {
                 Box(
                     modifier = Modifier
@@ -275,21 +525,21 @@ fun BidAddOnSelectionScreen(
                     )
                 }
             } else {
-                // 2-Column Split Table: ~35% Left Item List | ~65% Right Active Tab Panel
+                // 2-Column Split Table: ~35% Left Name List | ~65% Right Column (Connected Details/Pricing Switch + Pane)
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
                 ) {
-                    // LEFT COLUMN (~35%): Selectable rows of Spaces or Facilities/Services
+                    // LEFT COLUMN (~35%): Flat edge-to-edge name-only rows separated by a single border
                     LazyColumn(
                         modifier = Modifier
                             .weight(0.35f)
                             .fillMaxHeight()
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+                            .background(MaterialTheme.colorScheme.surface)
                             .testTag("addon_picker_left_list"),
-                        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(0.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         items(items, key = { it.key }) { item ->
                             val isRowSelected = item.key == selectedItem.key
@@ -306,64 +556,123 @@ fun BidAddOnSelectionScreen(
 
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    // RIGHT COLUMN (~65%): Content based on active tab ("Details" vs "Pricing & Bids")
+                    // RIGHT COLUMN (~65%): Square, full-width, flush-bottom connected switches strictly over 2nd column
                     Column(
                         modifier = Modifier
                             .weight(0.65f)
                             .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(14.dp)
-                            .testTag("addon_picker_right_pane"),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .testTag("addon_picker_right_pane")
                     ) {
-                        if (selectedTab == 0) {
-                            AddOnPickerDetailsPane(
-                                item = selectedItem,
-                                onOpenPricingTab = { selectedTab = 1 }
-                            )
-                        } else {
-                            AddOnPickerPricingPane(
-                                item = selectedItem,
-                                selectedSlotStarts = draftSelectedSlots,
-                                liveStartingPrice = liveStartingPrice,
-                                totalOfferText = draftTotalOfferText,
-                                validationError = validationError,
-                                onToggleSlot = { startTime ->
-                                    validationError = null
-                                    val set = draftSelectedSlots.toMutableSet()
-                                    if (!set.add(startTime)) set.remove(startTime)
-                                    draftSelectedSlots = selectedItem.slotOptions
-                                        .filter { it.isAvailable && it.startTime in set }
-                                        .map { it.startTime }
-                                },
-                                onSelectAllAvailable = {
-                                    validationError = null
-                                    draftSelectedSlots = selectedItem.slotOptions
-                                        .filter { it.isAvailable }
-                                        .map { it.startTime }
-                                },
-                                onOfferTextChanged = { text ->
-                                    hasUserEditedOffer = true
-                                    validationError = null
-                                    draftTotalOfferText = text
-                                },
-                                onSave = {
-                                    val error = viewModel.saveDraftAddOnSelection(
-                                        key = selectedItem.key,
-                                        selectedSlotStartTimes = draftSelectedSlots,
-                                        offerText = draftTotalOfferText
+                        val switchLabels = listOf("Details", "Pricing")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .testTag("addon_picker_segmented_switch"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            switchLabels.forEachIndexed { index, label ->
+                                val isActiveTab = selectedTab == index
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .background(
+                                            if (isActiveTab) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.surface
+                                            }
+                                        )
+                                        .clickable { selectedTab = index }
+                                        .testTag(
+                                            if (index == 0) "addon_picker_tab_details" else "addon_picker_tab_pricing"
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isActiveTab) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isActiveTab) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (error != null) {
-                                        validationError = error
-                                    } else {
+                                }
+                                if (index < switchLabels.lastIndex) {
+                                    VerticalDivider(
+                                        thickness = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (selectedTab == 0) {
+                                AddOnPickerDetailsPane(
+                                    item = selectedItem,
+                                    onOpenPricingTab = { selectedTab = 1 }
+                                )
+                            } else {
+                                AddOnPickerPricingPane(
+                                    item = selectedItem,
+                                    selectedSlotStarts = draftSelectedSlots,
+                                    liveStartingPrice = liveStartingPrice,
+                                    totalOfferText = draftTotalOfferText,
+                                    validationError = validationError,
+                                    onToggleSlot = { startTime ->
+                                        validationError = null
+                                        val set = draftSelectedSlots.toMutableSet()
+                                        if (!set.add(startTime)) set.remove(startTime)
+                                        draftSelectedSlots = selectedItem.slotOptions
+                                            .filter { it.startTime in set }
+                                            .map { it.startTime }
+                                    },
+                                    onSelectAllAvailable = {
+                                        validationError = null
+                                        draftSelectedSlots = selectedItem.slotOptions.map { it.startTime }
+                                    },
+                                    onOfferTextChanged = { text ->
+                                        hasUserEditedOffer = true
+                                        validationError = null
+                                        draftTotalOfferText = text
+                                    },
+                                    onSave = {
+                                        val error = viewModel.saveDraftAddOnSelection(
+                                            key = selectedItem.key,
+                                            selectedSlotStartTimes = draftSelectedSlots,
+                                            offerText = draftTotalOfferText
+                                        )
+                                        if (error != null) {
+                                            validationError = error
+                                        } else {
+                                            onNavigateBack()
+                                        }
+                                    },
+                                    onRemove = {
+                                        viewModel.removeDraftAddOnSelection(selectedItem.key)
                                         onNavigateBack()
                                     }
-                                },
-                                onRemove = {
-                                    viewModel.removeDraftAddOnSelection(selectedItem.key)
-                                    onNavigateBack()
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }
@@ -378,101 +687,52 @@ private fun AddOnPickerLeftRow(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val coverUri = item.imageUris.firstOrNull()
-    val borderColor = when {
-        isSelected -> MaterialTheme.colorScheme.primary
-        item.isEnabledByCustomer -> StatusActive.copy(alpha = 0.65f)
-        else -> MaterialTheme.colorScheme.outlineVariant
-    }
-    val containerColor = when {
-        isSelected -> MaterialTheme.colorScheme.primaryContainer
-        item.isEnabledByCustomer -> StatusActiveContainer.copy(alpha = 0.45f)
-        else -> MaterialTheme.colorScheme.surface
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surface
     }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = containerColor,
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .background(containerColor)
             .clickable(onClick = onClick)
             .testTag("addon_picker_row_${item.key}")
     ) {
-        Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!coverUri.isNullOrBlank()) {
-                    VenueCoverImage(
-                        coverImageUri = coverUri,
-                        spaceType = item.spaceType,
-                        spaceName = item.name,
-                        showCaption = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = when (item.addOnType) {
-                            PeriodAddOnType.LINKED_SPACE -> Icons.Default.Domain
-                            PeriodAddOnType.FACILITY -> Icons.Default.MeetingRoom
-                            else -> Icons.Default.Handyman
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
             Text(
                 text = item.name,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-
-            val badgeText = when {
-                item.isEnabledByCustomer -> "Added"
-                !item.isAvailable -> "Unavailable"
-                else -> "Open"
-            }
-            val badgeBg = when {
-                item.isEnabledByCustomer -> StatusActiveContainer
-                !item.isAvailable -> StatusErrorContainer
-                else -> MaterialTheme.colorScheme.secondaryContainer
-            }
-            val badgeFg = when {
-                item.isEnabledByCustomer -> StatusActive
-                !item.isAvailable -> StatusError
-                else -> MaterialTheme.colorScheme.onSecondaryContainer
-            }
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = badgeBg
-            ) {
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = badgeFg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            if (item.isEnabledByCustomer) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "Added",
+                    tint = StatusActive,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
     }
 }
 
@@ -509,11 +769,13 @@ private fun AddOnPickerDetailsPane(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
             )
-            StatusBadgePill(
-                label = if (item.isAvailable) "Available" else "Unavailable",
-                containerColor = if (item.isAvailable) StatusActiveContainer else StatusErrorContainer,
-                contentColor = if (item.isAvailable) StatusActive else StatusError
-            )
+            if (item.isEnabledByCustomer) {
+                StatusBadgePill(
+                    label = "Added to Bid",
+                    containerColor = StatusActive,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            }
         }
     }
 
@@ -672,25 +934,7 @@ private fun AddOnPickerPricingPane(
         )
     }
 
-    if (!item.isAvailable) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = StatusErrorContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = item.unavailableReason
-                    ?: "${item.name} has no available slots overlapping your chosen main-space times.",
-                style = MaterialTheme.typography.bodySmall,
-                color = StatusError,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(12.dp)
-            )
-        }
-        return
-    }
-
-    // Linked Main-Space Time Slot Selector Box
+    // Linked Main-Space Time Slot Selector Box (freely shows all chosen slots for that day)
     Surface(
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -707,7 +951,7 @@ private fun AddOnPickerPricingPane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Available Times (Main Space)",
+                    text = "Chosen Times (Main Space)",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
@@ -722,7 +966,7 @@ private fun AddOnPickerPricingPane(
             }
 
             Text(
-                text = "Tap to choose only the time slots you want from your main space booking:",
+                text = "Tap to choose any of the time slots selected for your main space:",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -735,16 +979,11 @@ private fun AddOnPickerPricingPane(
                 item.slotOptions.forEach { slot ->
                     val isPicked = slot.startTime in selectedSlotStarts
                     FilterChip(
-                        selected = isPicked && slot.isAvailable,
-                        enabled = slot.isAvailable,
+                        selected = isPicked,
                         onClick = { onToggleSlot(slot.startTime) },
                         label = {
                             Text(
-                                text = if (slot.isAvailable) {
-                                    "${slot.startTime}–${slot.endTime}"
-                                } else {
-                                    "${slot.startTime}–${slot.endTime} (Off)"
-                                },
+                                text = "${slot.startTime}–${slot.endTime}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium
                             )

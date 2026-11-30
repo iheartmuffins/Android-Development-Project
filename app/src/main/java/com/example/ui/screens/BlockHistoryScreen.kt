@@ -33,8 +33,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,26 +44,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.model.BidProposalEntity
 import com.example.data.model.NegotiationActor
 import com.example.data.model.NegotiationHistoryEventEntity
 import com.example.ui.components.HelpTooltipButton
 import com.example.ui.components.StatusBadgePill
 import com.example.ui.negotiation.NegotiationViewModel
 import com.example.ui.theme.StatusActive
-import com.example.ui.theme.StatusActiveContainer
-import com.example.ui.theme.StatusDisabled
-import com.example.ui.theme.StatusDisabledContainer
 import com.example.ui.theme.StatusError
-import com.example.ui.theme.StatusErrorContainer
 import com.example.ui.theme.StatusNegotiation
-import com.example.ui.theme.StatusNegotiationContainer
-import com.example.ui.theme.StatusUpcoming
-import com.example.ui.theme.StatusUpcomingContainer
-import com.example.ui.theme.StatusWarning
-import com.example.ui.theme.StatusWarningContainer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class HistoryRoundGroup(
+    val key: String,
+    val versionNumber: Int,
+    val actor: String,
+    val timestamp: Long,
+    val rejectedEvents: List<NegotiationHistoryEventEntity>,
+    val acceptedEvents: List<NegotiationHistoryEventEntity>,
+    val alteredEvents: List<NegotiationHistoryEventEntity>,
+    val otherEvents: List<NegotiationHistoryEventEntity>
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,6 +79,10 @@ fun BlockHistoryScreen(
 
     BackHandler {
         onNavigateBack()
+    }
+
+    val groupedRounds = remember(uiState.events) {
+        buildHistoryRoundGroups(uiState.events)
     }
 
     Scaffold(
@@ -122,7 +131,7 @@ fun BlockHistoryScreen(
             )
         }
     ) { innerPadding ->
-        if (uiState.events.isEmpty()) {
+        if (groupedRounds.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -155,91 +164,232 @@ fun BlockHistoryScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(uiState.events, key = { it.id }) { event ->
-                    HistoryEventCard(event = event)
+                items(groupedRounds, key = { it.key }) { round ->
+                    HistoryRoundCard(
+                        round = round,
+                        proposal = uiState.proposal,
+                        isOwnerView = uiState.isOwnerView
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * Displays one negotiation version/round grouped cleanly by viewer-relative actor
+ * ("You" vs. Customer Name/ID in Owner View; "You" vs. Owner Name in Customer View)
+ * strictly ordered as:
+ * 1. Rejected (if present)
+ * 2. Accepted (if present)
+ * 3. Altered — Proposed ➔ Altered (if present)
+ * 4. Submission / Lifecycle milestones (if present)
+ */
 @Composable
-private fun HistoryEventCard(event: NegotiationHistoryEventEntity) {
-    val timeFormat = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US)
-    val (outcomeBg, outcomeFg, outcomeLabel) = when (event.outcome) {
-        "SUBMITTED" -> Triple(StatusUpcomingContainer, StatusUpcoming, "Submitted")
-        "PROPOSED" -> Triple(StatusNegotiationContainer, StatusNegotiation, "Proposed")
-        "ACCEPTED_APPLIED" -> Triple(StatusActiveContainer, StatusActive, "Accepted & Applied")
-        "REJECTED_KEPT" -> Triple(StatusWarningContainer, StatusWarning, "Rejected (Kept Prior)")
-        "REMOVED" -> Triple(StatusErrorContainer, StatusError, "Removed")
-        "TERMS_AGREED" -> Triple(StatusActiveContainer, StatusActive, "Terms Agreed")
-        "GATE_OPENED" -> Triple(StatusWarningContainer, StatusWarning, "Gate Opened")
-        "CONFIRMED" -> Triple(StatusActiveContainer, StatusActive, "Confirmed")
-        "PROPOSAL_REJECTED" -> Triple(StatusErrorContainer, StatusError, "Rejected")
-        "PROPOSAL_CANCELLED" -> Triple(StatusDisabledContainer, StatusDisabled, "Cancelled")
-        else -> Triple(StatusDisabledContainer, StatusDisabled, event.outcome)
-    }
+private fun HistoryRoundCard(
+    round: HistoryRoundGroup,
+    proposal: BidProposalEntity?,
+    isOwnerView: Boolean
+) {
+    val timeFormat = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US) }
+    val isViewerActor = (isOwnerView && round.actor == NegotiationActor.OWNER) ||
+        (!isOwnerView && round.actor == NegotiationActor.CUSTOMER)
 
-    val actorLabel = when (event.actor) {
-        NegotiationActor.OWNER -> "Owner"
-        NegotiationActor.CUSTOMER -> "Customer"
-        else -> "System"
+    val actorDisplayName = when {
+        round.actor == NegotiationActor.SYSTEM -> "System"
+        isViewerActor -> "You"
+        isOwnerView -> proposal?.bidderName?.trim()?.ifBlank { "Customer #${proposal.id}" } ?: "Customer"
+        else -> proposal?.ownerContactName?.trim()?.ifBlank { proposal.spaceNameSnapshot } ?: "Owner"
     }
 
     Card(
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            width = if (isViewerActor) 1.25.dp else 1.dp,
+            color = if (isViewerActor) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant
+        ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("history_event_card_${event.id}")
+            .testTag("history_round_card_${round.key}")
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Header: You vs. Customer/Owner Name + Version & Timestamp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StatusBadgePill(label = outcomeLabel, containerColor = outcomeBg, contentColor = outcomeFg)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    StatusBadgePill(
+                        label = actorDisplayName,
+                        containerColor = if (isViewerActor) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = if (isViewerActor) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
+                    )
+                    Text(
+                        text = "Version #${round.versionNumber}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 Text(
-                    text = "v${event.versionNumber} • $actorLabel",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
+                    text = timeFormat.format(Date(round.timestamp)),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            Text(
-                text = "${event.fieldName} — ${event.blockLabel}",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            if (event.oldValue.isNotBlank() && event.oldValue != "—") {
-                Text(
-                    text = "Previous: ${event.oldValue}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            // 1. REJECTED (shown first if present)
+            if (round.rejectedEvents.isNotEmpty()) {
+                HistorySectionBlock(
+                    sectionTitle = "REJECTED",
+                    accentColor = StatusError,
+                    events = round.rejectedEvents,
+                    formatValue = { e ->
+                        if (e.proposedValue.isNotBlank() && e.proposedValue != "—") {
+                            e.proposedValue
+                        } else {
+                            e.oldValue
+                        }
+                    }
                 )
             }
-            Text(
-                text = "Value: ${event.proposedValue}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
 
-            Text(
-                text = timeFormat.format(Date(event.timestamp)),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // 2. ACCEPTED (shown second if present)
+            if (round.acceptedEvents.isNotEmpty()) {
+                HistorySectionBlock(
+                    sectionTitle = "ACCEPTED",
+                    accentColor = StatusActive,
+                    events = round.acceptedEvents,
+                    formatValue = { e ->
+                        if (e.outcome == "REMOVED") {
+                            "Removal accepted"
+                        } else {
+                            e.proposedValue
+                        }
+                    }
+                )
+            }
+
+            // 3. ALTERED (shown third if present: Proposed ➔ Altered)
+            if (round.alteredEvents.isNotEmpty()) {
+                HistorySectionBlock(
+                    sectionTitle = "ALTERED",
+                    accentColor = StatusNegotiation,
+                    events = round.alteredEvents,
+                    formatValue = { e ->
+                        if (e.oldValue.isNotBlank() && e.oldValue != "—") {
+                            "${e.oldValue} ➔ ${e.proposedValue}"
+                        } else {
+                            e.proposedValue
+                        }
+                    }
+                )
+            }
+
+            // 4. Initial Submission / Lifecycle Events (if present)
+            if (round.otherEvents.isNotEmpty()) {
+                HistorySectionBlock(
+                    sectionTitle = if (round.otherEvents.all { it.outcome == "SUBMITTED" }) "SUBMITTED" else "STATUS",
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    events = round.otherEvents,
+                    formatValue = { e -> e.proposedValue }
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun HistorySectionBlock(
+    sectionTitle: String,
+    accentColor: Color,
+    events: List<NegotiationHistoryEventEntity>,
+    formatValue: (NegotiationHistoryEventEntity) -> String
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text(
+            text = sectionTitle,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = accentColor
+        )
+        events.forEach { event ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = event.fieldName,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(0.36f)
+                )
+                Text(
+                    text = formatValue(event),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(0.64f)
+                )
+            }
+        }
+    }
+}
+
+private fun buildHistoryRoundGroups(events: List<NegotiationHistoryEventEntity>): List<HistoryRoundGroup> {
+    if (events.isEmpty()) return emptyList()
+    val grouped = events.groupBy { "${it.versionNumber}_${it.actor}" }
+    return grouped.map { (key, groupEvents) ->
+        val latestTimestamp = groupEvents.maxOf { it.timestamp }
+        val first = groupEvents.first()
+        val rejected = groupEvents.filter {
+            it.outcome == "REJECTED_KEPT" || it.outcome == "PROPOSAL_REJECTED"
+        }
+        val accepted = groupEvents.filter {
+            it.outcome == "ACCEPTED_APPLIED" ||
+                it.outcome == "REMOVED" ||
+                it.outcome == "TERMS_AGREED" ||
+                it.outcome == "CONFIRMED"
+        }
+        val altered = groupEvents.filter {
+            it.outcome == "PROPOSED" || it.outcome == "DIRECTLY_REMOVED"
+        }
+        val other = groupEvents.filterNot {
+            it in rejected || it in accepted || it in altered
+        }
+        HistoryRoundGroup(
+            key = key,
+            versionNumber = first.versionNumber,
+            actor = first.actor,
+            timestamp = latestTimestamp,
+            rejectedEvents = rejected,
+            acceptedEvents = accepted,
+            alteredEvents = altered,
+            otherEvents = other
+        )
+    }.sortedWith(compareByDescending<HistoryRoundGroup> { it.versionNumber }.thenByDescending { it.timestamp })
 }

@@ -310,3 +310,249 @@ This document records the alterations made to features and flows following user 
      - Replaced the old inline selector with `BidSavedAddOnsSectionCard` + `SavedBidAddOnSummaryCard` (photo thumbnail, name, chosen subset times, total price, quick remove `X`) rendered in two standalone sections (`Additional Event Spaces` and `Additional Facilities & Services`) with bottom `Add Additional Event Space` / `Add Facility / Service` buttons, wired `VenueScreen.BidAddOnSelection` in `MainActivity.kt`, and finalized Reservations-Only confirmation copy on `BidSubmissionScreen`.
   5. **Step 5 — Unit Tests, Docs & Verification (`AddOnAvailabilityEngineTest.kt`, `/docs/*.md`)**:
      - Added unit test verifying subset time-slot linked-space conflict avoidance, time-rate subset pricing, and `BidValidationEngine` validation with `selectedSlotStartTimes`; updated all 4 tracking docs and verified clean compilation + all 7 pure JVM unit test suites.
+
+### Entry 027 — Add-On Selection Name-Only Left Column, Right-Column Connected Details|Pricing Switch, Freely-Selectable Chosen Slots & Editable Operating Time Windows Carousels
+- **Trigger**: User requested removing images from the first column on Customer View ➔ `Place a Bid` ➔ `Additional Event Spaces` and `Additional Facilities & Services` selection pages (name-only), moving `Details` / `Pricing` into a connected switch concentrated strictly on the second column alone, freely showing all chosen main-space slots for that day on both event spaces and facilities/services without cross-transaction reservation filtering, and converting configured/added Operating Time Windows on Owner / Seller View ➔ Create/Edit Event Space (propagated to Schedule ➔ Day Configuration) into the editable `1 / N` carousel pattern (`"proceed to do all steps"`).
+- **Alteration Made**:
+  1. **Step 1 — Customer Add-On Selection UI & Freely-Selectable Chosen Slots (`BidAddOnSelectionScreen.kt`, `CustomerBiddingViewModel.kt`, `AddOnAvailabilityEngine.kt`)**:
+     - Removed thumbnail images and status pills from `AddOnPickerLeftRow` (left 35% column) so each row cleanly displays **only the item name** with active/saved highlight styling.
+     - Removed the full-width top `PrimaryTabRow` and added a Material 3 **connected segmented switch** (`SingleChoiceSegmentedButtonRow` + `SegmentedButton` for `Details` | `Pricing`) pinned strictly at the top of the right 65% column alone.
+     - Simplified `AddOnAvailabilityEngine.checkLinkedSpaceAvailability` / `checkCatalogueItemAvailability` and `CustomerBiddingViewModel.buildDraftAddOnItems` so both **Additional Event Spaces** and **Additional Facilities & Services** freely show all time slots chosen for that day on the main event space without cross-transaction reservation conflict filtering (only disabled add-ons remain blocked).
+  2. **Step 2 — Editable Operating Time Windows Carousel (`EventSpaceStepComponents.kt`, `DateManagementScreen.kt`)**:
+     - Converted configured/added Operating Time Windows in Owner / Seller View ➔ **Create / Edit Event Space (Step 2: Schedule)** (`operating_windows_carousel`) and propagated identically to **Schedule ➔ Selected Date ➔ Day Configuration** (`day_operating_windows_carousel`) into an editable `1 / N` swipeable `HorizontalPager` carousel with Left/Right arrows, `1 / N` counter, auto-scroll to newest window, dot indicators, directly editable `From`/`To` native `TimePicker` triggers, Mon–Sun day chips (Step 2), and remove `X`.
+  3. **Step 3 — Unit Tests, Docs & Verification (`AddOnAvailabilityEngineTest.kt`, `/docs/*.md`)**:
+     - Updated `AddOnAvailabilityEngineTest` to verify freely-selectable chosen slots across transactions for active add-ons, disabled add-on blocking, fixed/time-rate pricing, subset-slot totals, custom questions, private minimums, and negotiation active-status re-checks; updated all 4 `/docs/` tracking files and verified clean compilation (`compile_applet`) plus all 7 pure JVM unit test suites.
+
+### Entry 028 — Bottom Nav Settings Tab, Clean Top Bar, Owner Profile Landing Page & 3-Pill + x: y Venue Card Redesign
+- **Trigger**: User requested adding a `Settings` tab to the bottom navigation bar for both Customer and Owner views, making `Profile` the landing page for Owner View and `Explore` (venues home page) the landing page for Customer View, removing the `Venue Management` badge/pill from the top app bar, keeping the Venue Management switcher inside `Profile`, and decluttering venue cards on both Customer View ➔ `Explore` and Owner / Seller View ➔ `Venues` to strictly 1 single row of 3 crucial pills (`Space Type` | `Capacity` | `Price / Slot`) plus remaining info in `x: y` text format (`"proceed to all steps"`).
+- **Alteration Made**:
+  1. **Step 1 — Navigation Bar, Top Bar & Landing Pages (`VenueShellNavigation.kt`, `MainActivity.kt`, `ProfileTabScreen.kt`)**:
+     - Added `SETTINGS` to both `OwnerTab` (`Venues`, `Bookings`, `Roles`, `Profile`, `Settings`) and `CustomerTab` (`Explore`, `Bookings`, `Profile`, `Settings`) wired to `UnpopulatedSettingsTabScreen`.
+     - Removed the `Venue Management` `StatusBadgePill` from `VenuePrimaryTopBar` so both shells display a clean `VenueOps`-only top app bar.
+     - Updated `MainActivity.kt` so `OwnerShell` initializes, lands on, and returns on Back to `OwnerTab.PROFILE` (keeping `CustomerShell` landing on `CustomerTab.EXPLORE`).
+     - Kept the `VENUE MANAGEMENT` card inside `ProfileTabScreen` on both views and removed the duplicate placeholder `SETTINGS` card from the bottom of `ProfileTabScreen`.
+  2. **Step 2 — Venue Info Card Redesign (`CustomerMarketplaceScreen.kt`, `ProviderSpacesScreen.kt`)**:
+     - Redesigned both `CustomerMarketplaceCard` (Customer View ➔ `Explore`) and `EventSpaceCard` (Owner / Seller View ➔ `Venues`) to show Cover Photo, Venue Name (+ Active/Disabled switch on Owner cards), Location, **strictly 1 single non-wrapping row of 3 crucial pills** (`Space Type` | `Up to X` capacity | `Currency Price/Slot`), and remaining secondary details cleanly formatted as **`x: y`** text lines (`Mode: Bidding Open` / `Fixed Rate`, `Events: ...`, and `Specs: ...`), eliminating stacked badge/tag rows and Owner's duplicate `Active`/`Disabled` pill.
+  3. **Step 3 — Docs & Verification (`/docs/*.md`)**:
+     - Updated all 4 `/docs/` tracking files and verified clean compilation (`compile_applet`) plus all 7 pure JVM unit test suites.
+
+### Entry 029 — Add-On Table Single-Border & Square Flush Switches, `Pricing:` Label, Granular Proposal Review Change Cards & Full-Page Alter Screen (Room v17)
+- **Trigger**: User requested single-border flat rows in the left column and square, full-width, flush-bottom connected `Details` | `Pricing` switches in the right column on Customer View ➔ `Place a Bid` ➔ `Additional Event Spaces` & `Additional Facilities & Services`; renaming `"Mode:"` to `"Pricing:"` on venue cards; moving per-period History to a top-right icon on `Proposal Review`; rendering individual `From ➔ To` Change Cards with on/off toggleable Accept (`✓`) / Reject (`✕`) and mutually exclusive `Alter` buttons plus a bulk on/off `Accept All` / `Reject All` row; displaying read-only `"Removed"` cards for direct Customer removals without Owner Accept/Reject; and opening a full-page configuration screen for `Alter` across both Owner / Seller View and Customer View (`"proceed to do all"`).
+- **Alteration Made**:
+  1. **Step 1 — Add-On Picker Borders, Square Flush Switches & `"Pricing:"` Label (`BidAddOnSelectionScreen.kt`, `CustomerMarketplaceScreen.kt`, `ProviderSpacesScreen.kt`)**:
+     - Flattened the left 35% column on `BidAddOnSelectionScreen` to edge-to-edge rows separated strictly by a single `1.dp` `HorizontalDivider` with zero rounded card borders or margins.
+     - Replaced `SingleChoiceSegmentedButtonRow` on the right 65% column with square, full-width, flush-bottom connected `Details` | `Pricing` switches (48.dp height, `1.dp` vertical divider, flush against the bottom horizontal divider).
+     - Renamed `"Mode:"` ➔ `"Pricing:"` on both Customer View ➔ `Explore` and Owner / Seller View ➔ `Venues` cards.
+  2. **Step 2 — Granular Alteration Models, Room v17 & Negotiation Engine (`NegotiationChangeModels.kt`, `BidModels.kt`, `AppDatabase.kt`, `NegotiationEngine.kt`, `BookingPolicyEngine.kt`, `FinalReviewScreen.kt`, `NegotiationViewModel.kt`)**:
+     - Added `PendingAddOnAlteration`, `RemovedAddOnNotice`, `NegotiationChangeItem`, `NegotiationChangeKeys`, and `NegotiationChangeJsonCodec`; extended `BidPeriodEntity` with `pendingAddOnChangesJson`, `removedAddOnNoticesJson`, `isDirectlyRemoved`, and `removedByActor` (Room schema v17).
+     - Upgraded `NegotiationEngine` with `extractIncomingChangeItems` (coupled Schedule, separate Main Price, per-Add-On Time/Price/Removal, and read-only Customer removal notices), granular per-item Accept/Reject/Alter resolution (partial rejection never auto-finalizes to `TERMS_AGREED`), direct Customer removals of attached add-ons and extra periods (excluded from totals, gate exclusivity, and confirmed booking snapshots), and added true on/off per-item and bulk toggle methods plus add-on editing draft state in `NegotiationViewModel`.
+  3. **Step 3 — Dedicated Full-Page `AlterPeriodScreen` (`AlterPeriodScreen.kt`, `MainActivity.kt`)**:
+     - Created full-page `AlterPeriodScreen` displaying Current Configuration Summary, Date (`DatePickerDialog`) + highlight-only independent ON/OFF time slot chips, Main Space Offer Price, and already-attached Event Spaces / Facilities & Services (subset time slots freely shown from main-space slots, editable Total Amount, and `Remove` / `Undo Remove`), wired via `VenueScreen.AlterProposalPeriod`.
+  4. **Step 4 — Modular `NegotiationPeriodComponents`, Redesigned `ProposalReviewScreen` & Seeded Showcase (`NegotiationPeriodComponents.kt`, `ProposalReviewScreen.kt`, `PrototypeSampleDataSeeder.kt`)**:
+     - Built `NegotiablePeriodCard` with top-right icon-only `History` button, individual `From ➔ To` Change Cards with on/off `✓` / `✕` and mutually exclusive `Alter` buttons, read-only `"Removed"` badges for Customer removals, overall bulk `Accept All` / `Reject All` on/off toggle row, and clean `Alter` | `Remove` bottom buttons.
+     - Enriched `PrototypeSampleDataSeeder` proposals #2 (`COUNTER_BY_CUSTOMER`) and #4 (`COUNTER_BY_OWNER`) with Schedule, Main Space Price, attached Event Space (`Sunset Garden Courtyard`) Time & Price alterations, and a read-only Customer-removed add-on notice.
+  5. **Step 5 — Unit Tests, Docs & Verification (`NegotiationEngineTest.kt`, `/docs/*.md`)**:
+     - Added unit tests for granular partial accept/reject, direct Customer add-on removal notices, and direct Customer extra-period removals; updated all 4 `/docs/` tracking files and verified clean compilation (`compile_applet`) plus all 7 pure JVM unit test suites.
+
+### Entry 030 — Dark/Light Contrast Fix, `"Edit"` Terminology, 2-Column Change Cards, Staged Summary Card (`Undo` | `Edit`), Collapsible Supporting Info & Itemized Price Ledger
+- **Trigger**: User reported unreadable background color overlays behind text and proposed: putting change data in the second column, renaming `"Alter"` ➔ `"Edit"`, removing tinted background overlays behind text, keeping only `Accept All` and `Reject All` (removing the big `"Alter"` button), keeping mid-review edits strictly turn-locked once sent, making Supporting Information collapsible, adding an itemized Price Ledger below Supporting Info stating where all money comes from, and showing a Summary Card of specific edits with a single `Undo` | `Edit` row where `Undo` reverts back to the initial incoming state showing what the other party changed (`"proceed to change all"`).
+- **Alteration Made**:
+  1. **Step 1 — Contrast & Background Overlay Cleanup (`NegotiationPeriodComponents.kt`, `ProposalReviewScreen.kt`, `AlterPeriodScreen.kt`, `FinalReviewScreen.kt`, `BidAddOnSelectionScreen.kt`)**:
+     - Stripped all hardcoded light-mode `Status*Container` / tinted overlays behind `onSurface` text across Proposal Review Change Cards, Sent/Draft notices, Final Review top banner, and Place a Bid add-on rows; switched to clean neutral `MaterialTheme.colorScheme.surface` with crisp semantic borders and theme-safe `errorContainer`/`onErrorContainer` banners.
+  2. **Step 2 — `"Edit"` Terminology, 2-Column Change Cards, Compact Top-Right Icons & Staged Edit Summary Card (`NegotiationPeriodComponents.kt`, `NegotiationViewModel.kt`, `AlterPeriodScreen.kt`, `strings.xml`)**:
+     - Renamed `"Alter"` / `"Alter Booking Period"` / `"Save Alteration"` ➔ `"Edit"` / `"Edit Booking Period"` / `"Save Edit"` across UI and help copy.
+     - Formatted all Change Card, Draft Summary, and Sent Summary `From ➔ To` items into a uniform 2-column layout (Column 1 = Field Label, Column 2 = `From ➔ To` Data).
+     - Removed the bulky bottom `Alter` / `Remove` row on `NegotiablePeriodCard`, placing compact top-right icons (`Edit`, multi-period `Remove`, `History`) next to the header so `Accept All` and `Reject All` are the only bulk buttons while preserving Version #1 (`PENDING_REVIEW`) editing.
+     - Added `NegotiationViewModel.undoStagedCounterItem(blockKey, itemKey)` and morphed staged counter-edits into clean `StagedEditSummaryCard`s showing the specific edit made with a single `Undo` | `Edit` row underneath (pressing `Undo` restores the counterparty's original incoming Change Card).
+     - Rendered sent pending changes as clean read-only `ReadOnlySentSummaryCard`s locked mid-review until the counterparty replies.
+  3. **Step 3 — Collapsible Supporting Info & Itemized Price Ledger (`ProposalReviewScreen.kt`)**:
+     - Converted `INTENDED USE (SUPPORTING INFO)` into `CollapsibleSupportingInfoCard` (collapsed by default with activity preview and expand/collapse chevron; expands to show planned use, attendees, setup notes, and read-only additional question answers).
+     - Added `ProposalPriceLedgerCard` (`PRICE BREAKDOWN (LEDGER)`) directly below Supporting Info itemizing every active period's Main Space price and each attached Additional Event Space, Facility, and Service contributing to **Current Total Offer** (and **Proposed Total (with edits)** when price adjustments exist).
+  4. **Step 4 — Verification & Docs (`/docs/*.md`)**:
+     - Updated all 4 `/docs/` tracking files and verified clean compilation (`compile_applet`) plus all 7 pure JVM unit test suites.
+
+### Entry 031 — Customer `Place a Bid` Collapsible Additional Questions (`answered/X`, Disappearing `Y mandatory` Tag, Numbered Questions, Single-Row Radio/Checkbox Answers & Horizontal Dividers)
+- **Trigger**: User requested on **Customer View ➔ `Place a Bid` ➔ `Additional Questions`**: a collapsible section with a `1/X` progress indicator and a `Y mandatory` tag that disappears when all mandatory questions are filled, numbered questions, fixed-choice answers each on their own single row with explicit `RadioButton` (single-select) or `Checkbox` (multi-select), and horizontal divider lines marking where each question starts and ends.
+- **Alteration Made**:
+  - Updated `BidCustomQuestionsSection` (`BidAddOnComponents.kt`):
+    - Converted into a collapsible surface card (expand/collapse chevron in header) showing a live **`answered/X`** progress pill (turning green once all questions are answered) alongside a **`Y mandatory`** pill (`remainingMandatoryCount`) that disappears automatically once all mandatory questions are filled.
+    - Numbered each question (`1.`, `2.`, ...), added crisp `HorizontalDivider` lines above Question 1 and after every question to mark where each question starts and ends, and replaced wrapping `FilterChip` fixed options with full-width single-row `RadioButton` (single-select) and `Checkbox` (multi-select) rows (48dp minimum touch targets).
+  - Updated all 4 `/docs/` tracking files and verified clean compilation via `compile_applet`.
+
+### Entry 032 — Atomic Price/Time Change Cards, Option A Removal Rules, Strict `Accept Terms` / `Send Proposal` Gating, Full-Row `Undo Change`, Dirty-Only `Save Edit` & Grouped `Negotiation History`
+- **Trigger**: User requested: (1) greying out `Save Edit` when `Edit` is pressed and no edit is made; (2) splitting simultaneous Price and Time changes on an add-on into separate atomic cards; (3) Customer can Remove or Reject while Owner can only Reject, and Customer can Accept, Reject, or Edit an Owner-proposed total removal (user instructed `"choose the best option and tell me what it was proceed with all steps"` ➔ **Option A** selected); (4) keeping `Accept Terms` disabled until all alterations (or initial v1 proposals) are accepted, morphing it to `Send Proposal` when any edit/counter/rejection is staged, and replacing all buttons on an edited item with a single full-row `Undo Change` button; and (5) grouping `Negotiation History` as **`You` vs. Customer Name / ID** ordered strictly **`REJECTED`** ➔ **`ACCEPTED`** ➔ **`ALTERED`** (`Proposed ➔ Altered`).
+- **Alteration Made**:
+  1. **Step 1 — Dirty-Only `Save Edit` (`NegotiationViewModel.kt`, `AlterPeriodScreen.kt`)**:
+     - Added live `AlterationSheetDraft.hasAnyChange` comparing Date, Time Slots, Main Space Price, and attached Add-On times/prices/removals against the active snapshot, and gated `Save Edit` with `enabled = draft.hasAnyChange`.
+  2. **Step 2 — Atomic Add-On Time vs. Price Split & Option A Removal Hygiene (`NegotiationChangeModels.kt`, `NegotiationEngine.kt`, `AlterPeriodScreen.kt`, `NegotiationPeriodComponents.kt`)**:
+     - Replaced `NegotiationChangeItemKind.ADD_ON_ALTER` with separate `ADD_ON_TIME` and `ADD_ON_PRICE` kinds and granular keys (`ADDON_TIME_*`, `ADDON_PRICE_*`, `ADDON_REMOVE_*`), allowing independent Accept/Reject/Edit resolution of Time and Price on the same add-on.
+     - Enforced **Option A**: Change Cards stay cleanly at 3 buttons (`✓` | `✕` | `Edit`); top-right direct-remove trash icon on `NegotiablePeriodCard` is restricted strictly to Customer View (multi-period); Owners only Reject incoming changes or tap `Propose Remove` inside `Edit Booking Period` (vs. `Remove` for Customer); Customer receives all 3 buttons (`✓` | `✕` | `Edit`) on Owner-proposed `ADD_ON_REMOVE` and `PERIOD_REMOVE` cards and can counter with adjusted terms to keep the item.
+  3. **Step 3 — Version #1 Acceptance Toggle, `Accept Terms` / `Send Proposal` Gating & Full-Row `Undo Change` (`NegotiationEngine.kt`, `NegotiationViewModel.kt`, `NegotiationPeriodComponents.kt`, `ProposalReviewScreen.kt`)**:
+     - Added `StagedBlockResponse.initialAccepted`, `toggleInitialPeriodAccepted`, `isInitialPendingReview`, `isSendProposalMode`, and `canSubmitPrimaryAction`.
+     - Added an explicit on/off **`Accept Proposal`** toggle on Version #1 Booking Period cards; disabled **`Accept Terms`** until all incoming alterations (v2+) or all initial period proposals (v1) are explicitly accepted; switched the bottom CTA label to **`Send Proposal`** whenever any edit, removal, or rejection is staged.
+     - Replaced all buttons on edited Change Cards and standalone staged summary cards (`StagedEditSummaryCard`) with a single full-width **`Undo Change`** button row that cleanly restores the initial incoming state.
+  4. **Step 4 — Grouped `Negotiation History`, Unit Tests & Docs (`BlockHistoryScreen.kt`, `NegotiationViewModel.kt`, `NegotiationEngineTest.kt`, `/docs/*.md`)**:
+     - Added `isOwnerView` to `BlockHistoryUiState` and redesigned `BlockHistoryScreen` to group events by `(versionNumber, actor)` into Round Cards displaying viewer-relative **`You`** vs. **Customer Name (or `Customer #ID`)** / **Owner Name**, strictly ordered **`REJECTED`** ➔ **`ACCEPTED`** ➔ **`ALTERED`** (`Proposed ➔ Altered`) ➔ **`SUBMITTED`/`STATUS`**, omitting empty sections.
+     - Added 3 unit tests in `NegotiationEngineTest.kt` verifying independent Time vs. Price add-on resolution and Customer countering Owner-proposed add-on & period removals; synchronized all 4 `/docs/` files and verified clean compilation + all 7 pure JVM unit test suites.
+
+### Entry 033 — Overall-Edit `Tune` Icon, Focused Single-Section Edit Page & Individual Atomic `Undo Change` Cards (`Add New Period` Dropped)
+- **Trigger**: User proposed replacing the top-right pencil icon on Booking Period cards with a non-pencil overall-edit icon, opening a focused single-section edit view when tapping `Edit` on a specific Change Card, routing top-right overall edits to reflect directly on overlapping Change Cards while rendering untouched edits as individual cards each with its own `Undo Change` button across both Owner and Customer views, and agreed to drop `Add New Period` to avoid unnecessary bloat (`"You can proceed to dual steps"`).
+- **Alteration Made**:
+  1. **Step 1 — Top-Right `Tune` Icon & Individual Atomic Standalone Cards (`NegotiationPeriodComponents.kt`, `NegotiationViewModel.kt`)**:
+     - Replaced `Icons.Default.Edit` with `Icons.Default.Tune` (`"Edit full booking period"`) on Booking Period cards in `NegotiationPeriodComponents.kt`.
+     - Replaced the bundled `"Your Proposed Edit"` standalone card with `buildStandaloneStagedCards(...)`, emitting an individual atomic `StagedEditSummaryCard` per non-incoming edit (`Schedule`, `Main Space Price`, per-Add-On `Time` / `Price` / `Removal`, or `Period Removal`), each with its own independent full-width **`Undo Change`** button.
+     - Updated `NegotiationViewModel.confirmAlterationDraft` so overlapping overall edits reset `incomingDecision` and the edited item's `incomingItemDecisions` entry cleanly (reflecting directly onto the matching Change Card with `Undo Change`), and reverting all fields back to original cleanly clears the staged counter.
+  2. **Step 2 — Focused Single-Section Edit Mode (`AlterPeriodScreen.kt`, `NegotiationViewModel.kt`)**:
+     - Scoped `AlterationSheetDraft.hasAnyChange` strictly to the visible/focused item when `focusedItemKey != null` and to session changes (`opened*`) when opened via overall edit (`focusedItemKey == null`), ensuring `Save Edit` stays strictly disabled until a real edit is made.
+     - Updated `AlterPeriodScreen.kt` to render strictly the matching section with a dynamic header (`Edit Schedule`, `Edit Main Space Price`, `Edit [Item] — Time`, `Edit [Item] — Price`, `Edit [Item]`, `Edit Period Terms`) vs. full `Edit Booking Period`, added an inline add-on alignment notice when focused Schedule edits clip attached add-ons, and updated `confirmAlterationDraft` with isolated single-section merge paths (auto-aligning clipped add-ons cleanly on focused Schedule saves).
+  3. **Verification & Docs (`/docs/*.md`)**:
+     - Synchronized all 4 `/docs/` tracking files and verified clean compilation (`compile_applet`) plus all 7 pure JVM unit test suites.
+
+### Entry 034 — Proposal Review Quick Fixes, `Final Review` Back Controls, Separated Add-On Negotiation + 2-Column Add Picker & Role/Person Activity History Tabs
+- **Trigger**: User requested: (1) adding new Additional Event Spaces and Facilities & Services during negotiation inside separated sections with bundled Time/Amount modules and `Reject` (replacing `Propose Remove`) on Owner View; (2) using the pencil icon on Change Cards' edit button; (3) adding `Reject` alongside `Accept` on Version #1 periods and using `"Bid"` wording consistently; (4) making Date, Time, and Main Space Price bolder; (5) adding Back controls for `Final Review`; and (6) adding **2 tabs (`Permissions` | `History`)** on `Person Details` and **3 tabs (`Overview` | `People` | `History`)** on `Role Details` with Date and Permission filtering (`"proceed to do all steps"` with best options chosen autonomously).
+- **Best Options Selected**:
+  - **Both Owner and Customer** can propose adding available Additional Event Spaces and Facilities & Services during negotiation via mutual `ADD_ON_ADD` Change Cards.
+  - **Reused the exact 2-column (35% item list / 65% `Details` | `Pricing`) `BidAddOnSelectionScreen` picker** (`NegotiationAddOnSelectionScreen`) for full design uniformity.
+  - Added **both** `Back to Edit` (Owner `Proposal Review` at `TERMS_AGREED`) and `Back` beside `Send Agreement Invitation` / `Agree & Confirm` on `Final Review`.
+  - Scoped **Role History** to display **both** role-definition/assignment events (`Role Changes`) and operational actions by assigned members (`Member Actions`), filterable by Activity Source, Date Range, Permission Areas, Specific Permissions, and Search.
+- **Alteration Made**:
+  1. **Step 1 — `Proposal Review` & `Final Review` (`NegotiationEngine.kt`, `NegotiationViewModel.kt`, `NegotiationPeriodComponents.kt`, `ProposalReviewScreen.kt`, `FinalReviewScreen.kt`)**:
+     - Replaced Change Card text `"Edit"` button with compact pencil icon (`Icons.Default.Edit`); bolded Date, Time, and Main Space Price across `Proposal Review` and `Final Review`; added paired Version #1 `Accept` | `Reject` controls (partial reject proposes removal; rejecting all initial periods switches CTA to `Reject Entire Bid`); unified `"Bid"` copy; added `Back to Edit` | `Final Review` on `TERMS_AGREED` (`reopenNegotiationFromTermsAgreed`) and paired `Back` | primary CTA on `Final Review`.
+  2. **Step 2 — Separated Add-On Negotiation & 2-Column Add Picker (`NegotiationChangeModels.kt`, `NegotiationEngine.kt`, `NegotiationViewModel.kt`, `BidAddOnSelectionScreen.kt`, `AlterPeriodScreen.kt`, `NegotiationPeriodComponents.kt`, `ProposalReviewScreen.kt`)**:
+     - Added `PeriodAddOnChangeType.ADD` and `NegotiationChangeItemKind.ADD_ON_ADD` (`ADDON_ADD_*`) with full accept/reject/counter/standalone-undo/ledger/sent-summary support.
+     - Split `AlterPeriodScreen` overall edit into standalone **`ADDITIONAL EVENT SPACES`** and **`FACILITIES & SERVICES`** sections with bundled Time & Amount modules, renamed Owner's `"Propose Remove"` to **`Reject`** / **`Undo Reject`**, and added **`Add Additional Event Space`** / **`Add Facility / Service`** buttons launching `NegotiationAddOnSelectionScreen`.
+  3. **Step 3 — Room DB v18 Audit Log Data Layer & Seeding (`RoleModels.kt`, `RoleActivityFilterEngine.kt`, `AppDatabase.kt` v18, `RoleManagementDao.kt`, `RoleManagementRepository.kt`, `RoleManagementViewModel.kt`, `PrototypeSampleDataSeeder.kt`)**:
+     - Added `TeamActivityLogEntity` (`team_activity_logs`), `TeamActivityCategory`, `TeamActivityScope`, and pure JVM `RoleActivityFilterEngine` (member/role scoping, inclusive Date Range `From`–`To`, Activity Source, Permission Areas, Specific Permissions, and Search).
+     - Wired live audit logging on every Role/Person create, edit, active/disabled toggle, and delete in `RoleManagementViewModel`, and seeded realistic multi-day sample audit events for Maya Lin, Devon Brooks, Priya Patel, and all 3 sample roles.
+  4. **Step 4 — `PersonDetailScreen` & `RoleDetailScreen` Tabs & Filters (`TeamActivityHistoryComponents.kt`, `PersonDetailScreen.kt`, `RoleDetailScreen.kt`, `MainActivity.kt`)**:
+     - Built reusable `TeamActivityHistoryPanel` with collapsible Search, native Material 3 `DatePickerDialog` `From`/`To` Date Range pickers, highlight-only multi-select chips (`leadingIcon = null`) for Activity Source (Role History), Permission Areas, and Specific Permissions, plus clean high-contrast timeline cards.
+     - Added `PrimaryTabRow` with **`Permissions`** | **`History (N)`** on `PersonDetailScreen` and **`Overview`** | **`People (N)`** | **`History (N)`** on `RoleDetailScreen`, wired from `MainActivity.kt`.
+  5. **Step 5 — Unit Tests, Build Verification & Docs (`NegotiationEngineTest.kt`, `RolePermissionEngineTest.kt`, `/docs/*.md`)**:
+     - Added unit tests for `ADD_ON_ADD` negotiation, Version #1 `initialDecision == REJECT`, and `RoleActivityFilterEngine` scoping/filtering; verified clean compilation (`compile_applet`) and 100% pass across all 7 pure JVM unit test suites; synchronized all 4 `/docs/` tracking files.
+
+### Entry 035 — VenueBay Rebrand, `Role Details -> People` Upgrades, Hidden Static `Filter History`, Separate 3-Tab `Login` & 2-Tab `Sign Up`, and Live Operational Audit Logging
+- **Trigger**: User named the application **`VenueBay`**, specified Role Details `People` upgrades (name-only search, per-role Disable toggle, single bottom-row `Delete` button, `+` FAB to select & add existing people), hid all History filters behind a dedicated full-page `Filter History` screen with static `From`/`To` dates and collapsible action sections (actor-name-only search on Role History; sticky full-width `Filter History` button with no search on Person History), and approved separate `Login` (3 tabs: `Customer` | `Owner` | `Team Member`) and `Sign Up` (2 tabs: `Customer` | `Owner` only) plus live operational audit logging.
+- **Alterations Made**:
+  1. **Step 1 — Rebrand to `VenueBay` (`metadata.json`, `settings.gradle.kts`, `strings.xml`, sample credentials & copy)**:
+     - Renamed project/app name to `VenueBay` while preserving `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API` in `metadata.json`; updated sample emails/passwords from `@venueops.com` / `VenueOps#` to `@venuebay.com` / `VenueBay#` and added help strings for `Filter History` and `Assign People`.
+  2. **Step 2 — Room DB v19, Salted PBKDF2 `AuthEngine`, Per-Role Disable & Static `RoleActivityFilterEngine` (`RoleModels.kt`, `UserProfileModels.kt`, `AppDatabase.kt` v19, `AuthEngine.kt`, `RolePermissionEngine.kt`, `RoleActivityFilterEngine.kt`, `RoleManagementViewModel.kt`, `PrototypeSampleDataSeeder.kt`)**:
+     - Added `disabledRoleIdsJson` to `TeamMemberEntity`, `passwordHash` to `UserProfileEntity`, and `AuthSessionEntity` (`auth_session`) in Room DB v19.
+     - Implemented `AuthEngine` with salted PBKDF2-HMAC-SHA256 hashing (`SecureRandom` 16-byte salt + constant-time `MessageDigest.isEqual` + legacy SHA-256 verification), 3-role Login (blocking disabled Team Members), and 2-role Sign Up (rejecting `TEAM_MEMBER`).
+     - Added `isRoleEnabledForMember`, `effectiveAssignedRoleIds`, `effectivePermissionsForMember`, and `matchesPersonNameOnly` in `RolePermissionEngine`, and refactored `RoleActivityFilterEngine` to static `From`/`To` dates, 5 static collapsible permission sections, and strict `actorName`-only search.
+  3. **Step 3 — `RoleDetailScreen -> People` & `AssignPeopleToRoleScreen` (`RoleDetailScreen.kt`, `AssignPeopleToRoleScreen.kt`)**:
+     - Added name-only search bar, per-role Disable `Switch` on each assigned person card, single full-width `Delete` button on the card's last row (removing/unassigning the person from that role cleanly with confirmation), and contextual `+` + Person FAB opening full-page `AssignPeopleToRoleScreen` (`Select All` + individual checkboxes).
+  4. **Step 4 — Hidden Full-Page `FilterHistoryScreen` & History Tab Headers (`FilterHistoryScreen.kt`, `TeamActivityHistoryComponents.kt`, `RoleDetailScreen.kt`, `PersonDetailScreen.kt`)**:
+     - Built full-page `FilterHistoryScreen` with `From` / `To` `DatePickerDialog` fields and 5 static collapsible action/permission sections; updated `Role Details -> History` to a sticky row with actor-name-only Search + right-end icon-only Filter button, and `Person Details -> History` to a sticky full-width `Filter History` button with no search bar.
+  5. **Step 5 — Separate `Login` & `Sign Up`, `Sign Out`, Team Member Scoping & Live Operational Audit Logging (`AuthViewModel.kt`, `AuthLoginScreen.kt`, `AuthSignUpScreen.kt`, `ProfileTabScreen.kt`, `ProviderSpacesScreen.kt`, `ScheduleViewModel.kt`, `NegotiationViewModel.kt`, `BookingViewModel.kt`, `MainActivity.kt`)**:
+     - Implemented `AuthLoginScreen` (3 single-select tabs: `Customer` | `Owner` | `Team Member`) and `AuthSignUpScreen` (2 single-select tabs: `Customer` | `Owner`), `Sign Out` on `ProfileTabScreen` (both views), Team Member venue scoping & mode-switch guard, and live operational audit logging across Event Spaces, Date/Schedule, Bids, Bookings, and Roles.
+  6. **Step 6 — Unit Tests, Security Check & Build Verification (`RolePermissionEngineTest.kt`, `AuthEngineTest.kt`, `/docs/*.md`)**:
+     - Updated `RolePermissionEngineTest` and created `AuthEngineTest`, verified `compile_applet` and all 8 pure JVM unit test suites, and synchronized all 4 `/docs/` tracking files.
+
+### Entry 036 — VenueBay Brand Logo, `Host Type` Removal, `Owner ID` Team Login, `Assign People` `Reset`, & Option B Scoped Checkbox `Filter History`
+- **Trigger**: User requested adding a custom VenueBay logo, removing `Host Type`, keeping Location optional for Customers on Sign Up, implementing an `Owner ID` for Team Member login (`Owner ID` + Email + Password), renaming `Deselect All` to `Reset` on `Assign People`, and refactoring `Filter History` (both Role History and Person History) to Option B scoped single-row checkboxes (hiding unused sections and listing only enabled + historical-log permissions on individual checkbox rows).
+- **Alterations Made**:
+  1. **Step 1 — VenueBay Logo & Adaptive Launcher Icon (`img_venuebay_logo.jpg`, `ic_launcher_foreground.xml`, `ic_launcher_background.xml`, `mipmap-*/ic_launcher*.png`, `VenueShellNavigation.kt`, `AuthLoginScreen.kt`, `AuthSignUpScreen.kt`)**:
+     - Generated custom VenueBay logo mark, configured matching adaptive launcher icon (`#131F39` background + 66dp centered foreground + all 5 mipmap PNG densities), and displayed the logo on `Login`, `Sign Up`, and the top bar of both Customer View and Owner / Seller View.
+  2. **Step 2 — `Host Type` Removal, Sign Up Location Rules & `Owner ID` System (`UserProfileModels.kt`, `RoleModels.kt`, `AppDatabase.kt` v20, `AuthEngine.kt`, `AuthViewModel.kt`, `ProfileViewModel.kt`, `PrototypeSampleDataSeeder.kt`, `AuthLoginScreen.kt`, `AuthSignUpScreen.kt`, `ProfileTabScreen.kt`, `ProfileEditScreen.kt`, `OwnerPublicProfileScreen.kt`, `CustomerSpaceDetailScreen.kt`, `RoleManagementScreen.kt`, `RoleManagementViewModel.kt`, `MainActivity.kt`)**:
+     - Removed `HostTypeOptions` and `hostType` app-wide; made `Location / City` required on `Sign Up -> Owner` and optional on `Sign Up -> Customer`.
+     - Added `ownerCode` (`VB-XXXX`, seeded `VB-1042`) on `UserProfileEntity` and `TeamMemberEntity` (Room DB v20), displayed it with a one-tap Copy button on Owner `Profile` and `Roles -> People`, stamped it onto new Team Members, and enforced `Owner ID` + Email + Password validation on `Login -> Team Member`.
+  3. **Step 3 — `Assign People` `Reset` Label (`AssignPeopleToRoleScreen.kt`)**:
+     - Renamed `Deselect All` ➔ `Reset` on `AssignPeopleToRoleScreen`.
+  4. **Step 4 — Option B Scoped Checkbox `Filter History` (`RoleActivityFilterEngine.kt`, `FilterHistoryScreen.kt`, `MainActivity.kt`)**:
+     - Added `RoleActivityFilterEngine.scopedSectionsFor(enabledPermissionKeys, logs)` hiding any operational section with zero enabled or logged permissions and flagging historical-only keys; refactored `FilterHistoryScreen` to render full-width single-row `Checkbox` items (plus `Select All` / `Reset`) for both Role History and Person History.
+  5. **Step 5 — Unit Tests, Build Verification & Docs Sync (`AuthEngineTest.kt`, `RolePermissionEngineTest.kt`, `/docs/*.md`)**:
+     - Expanded `AuthEngineTest` and `RolePermissionEngineTest`, verified clean `compile_applet` and 100% pass across all 8 pure JVM unit test suites, and synced all 4 `/docs/` files.
+
+### Entry 037 — Full Role Permission Enforcement, Team Member `Profile` Cleanup, Unified Bordered 2-Column `Specifications` Table, & Option A GPS Location Tagging
+- **Trigger**: User reported that Devon Brooks could still see `Roles` and `Public Preview` on `Profile`, requested full role permission enforcement (hide wholly unpermitted tabs/sections; remove unauthorized action buttons/switches and gray out partially unpermitted inputs), requested combining fixed + custom specifications into a single bordered 2-column table with horizontal row borders and a vertical column divider, and approved Option A (Zero API Key) GPS location tagging (`Use Current Location`, `Tag Typed Address`, `Preview in Maps`, `Remove GPS Tag`) with conditional `View Location` (Google Maps) and demo GPS pins.
+- **Alterations Made**:
+  1. **Step 1 — Full Role Permission Enforcement & Team Member `Profile` Cleanup (`AuthViewModel.kt`, `ProfileTabScreen.kt`, `ProviderSpacesScreen.kt`, `UnifiedBookingsViewModel.kt`, `UnifiedBookingsScreen.kt`, `EventSpaceAddOnsComponents.kt`, `EventSpaceDetailScreen.kt`, `FacilityServiceDetailScreen.kt`, `BookingSnapshotScreen.kt`, `ProposalReviewScreen.kt`, `DateManagementScreen.kt`, `RoleManagementScreen.kt`, `RoleDetailScreen.kt`, `PersonDetailScreen.kt`, `MainActivity.kt`)**:
+     - Computed live `effectivePermissions: Set<String>?` (`null` = unrestricted Owner) and `hasPermission` / `hasAnyPermission` helpers in `AuthSessionUiState`.
+     - Dynamically hid Owner bottom tabs (`Venues`, `Bookings`, `Roles`) when zero permissions in that section are granted, with automatic fallback to the first permitted tab and gated `BackHandler` / FABs.
+     - Scoped Owner `Bookings` (`OwnerBookingsAccessScope`) to `accessibleSpaceIds` + `BM_VIEW` / `CB_VIEW`, and gated all Owner action buttons, switches, and partially restricted Date Management inputs across every Owner screen.
+     - Cleaned up **Owner / Seller View ➔ `Profile`** for Team Member sessions so Owner Profile, `Edit Profile`, `Public Preview`, `Owner ID`, `Venue Management`, and Owner's private contact details are completely hidden.
+  2. **Step 2 — Unified Bordered 2-Column `Specifications` Table (`SpecificationsTable.kt`, `CustomerSpaceDetailScreen.kt`, `EventSpaceDetailScreen.kt`, `FacilityServiceDetailScreen.kt`)**:
+     - Created reusable `SpecificationsTable` with outer rounded border, `1.dp` horizontal row dividers, and a full-height `1.dp` vertical column divider separating Label | Value.
+     - Replaced separate fixed/custom specs layouts on Customer and Owner `Event Space Details` (and `Facility / Service Details`) with the unified table.
+  3. **Step 3 — Option A GPS Location Tagging & Conditional `View Location` (`AndroidManifest.xml`, `EventSpaceModels.kt`, `AppDatabase.kt` v21, `VenueLocationHelper.kt`, `EventSpaceViewModel.kt`, `EventSpaceStepComponents.kt`, `CustomerSpaceDetailScreen.kt`, `EventSpaceDetailScreen.kt`, `EventSpaceRepository.kt`)**:
+     - Declared foreground-only location permissions (`ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`) and `geo:` / Google Maps `<queries>` in `AndroidManifest.xml`, and added nullable `latitude` & `longitude` to `EventSpaceEntity` (Room DB v21).
+     - Built `VenueLocationHelper` (foreground `LocationManager` capture, `Geocoder` address-to-GPS + reverse lookup, and Google Maps `geo:` intent with HTTPS fallback) and wired **`Use Current Location`**, **`Tag Typed Address`**, **`Preview in Maps`**, and **`Remove GPS Tag`** into **Owner / Seller View ➔ Create / Edit Event Space (Step 2: `LOCATION`)**.
+     - Added conditional **`View Location`** row directly below address on **Customer View** and **Owner / Seller View ➔ `Event Space Details`** (shown strictly when GPS coordinates exist), and seeded demo GPS pins on *Grand Oak Ballroom* and *Sunset Garden Courtyard* (leaving *Downtown Creative Loft* untagged).
+  4. **Step 4 — Unit Tests, Separate Trackers, Build Verification & Docs Sync (`EventSpaceGpsAndEnforcementTest.kt`, `docs/fatal_flaws.md`, `docs/backend_roadmap.md`, `/docs/*.md`)**:
+     - Created standalone trackers `docs/fatal_flaws.md` and `docs/backend_roadmap.md`.
+     - Added `EventSpaceGpsAndEnforcementTest` and verified all 9 pure JVM unit test suites pass (`gradle :app:testDebugUnitTest`) alongside a clean `compile_applet` build, then synced all 4 `/docs/` flow files.
+
+### Entry 038 — Role-Scoped `Settings` Tab (Customer & Owner) + Option B Team Member `Appearance` on `Profile`
+- **Trigger**: User defined strict rules for `Settings` (independent & non-redundant with `Profile`, clearly scoped to real existing VenueBay features with zero invented features, differentiated between Customer and Owner, and aesthetic-only for Team Members) and approved proceeding with all steps including Option B (hiding the `Settings` bottom tab for Team Members and placing Appearance directly on Team Member `Profile`).
+- **Alterations Made**:
+  1. **Settings Persistence & Password Security (`AppSettings.kt`, `AuthEngine.kt`, `SettingsViewModel.kt`)**:
+     - Added `AppThemeMode` (`SYSTEM`, `LIGHT`, `DARK`), `SlotDurationPreset` (`30 min`, `60 min`, `90 min`, `2 hours`, `4 hours`), `AppSettingsDefaults`, `AppSettingsState`, and `SettingsRepository` backed by `SharedPreferences("venuebay_app_settings")` exposing `StateFlow<AppSettingsState>`.
+     - Added `AuthEngine.validateChangePassword(...)` verifying current password against salted PBKDF2 hashes and validating new/confirmed passwords.
+     - Built `SettingsViewModel` handling all setting updates plus verified `Change Password` persistence on Customer and Owner `UserProfileEntity` records.
+  2. **Role-Scoped UI & Team Member Option B (`SettingsScreen.kt`, `VenueShellNavigation.kt`, `ProfileTabScreen.kt`)**:
+     - Created reusable `AppThemeSelectorRow` (`System Default` | `Light` | `Dark`), role-scoped `SettingsScreen` (Customer View: `APPEARANCE`, `DISCOVERY PREFERENCES` [Default Explore Sort], `BIDDING PRIVACY` [Auto-Enable Contact Sharing], `ACCOUNT SECURITY` [Change Password]; Owner / Seller View: `APPEARANCE`, `NEW EVENT SPACE DEFAULTS` [Currency, Slot Duration, Pricing Mode], `NEGOTIATION PRIVACY` [Auto-Enable Contact Sharing], `ACCOUNT SECURITY` [Change Password]), and `ChangePasswordDialog`.
+     - Removed placeholder `UnpopulatedSettingsTabScreen` from `VenueShellNavigation.kt`.
+     - Added compact **`APPEARANCE`** (`AppThemeSelectorRow`) card inside **Owner / Seller View ➔ `Profile`** for Team Member sessions directly below the Team Member Account card.
+  3. **Live Feature Wiring (`EventSpaceViewModel.kt`, `CustomerBiddingViewModel.kt`, `MainActivity.kt`)**:
+     - Wired live `AppThemeMode` into `VenueOpsTheme(darkTheme = ...)` at the root of `MainActivity`.
+     - Wired `customerBiddingViewModel.applySettingsPreferences(...)` to apply Default Explore Sort (including on `Clear All` resets), pre-fill `shareContactInfo` on new bids in `Place a Bid`, and initialize `ownerContactSharingEnabled` on newly submitted bids.
+     - Wired Owner New Event Space Defaults into `eventSpaceViewModel.initFormForCreate(...)` from both the Venues FAB and `ProviderSpacesScreen.onCreateSpace` without altering existing venues.
+     - Hid `OwnerTab.SETTINGS` from `ownerDestinations` whenever `authSessionState.isTeamMemberSession` is true.
+  4. **Unit Tests, Build Verification & Docs Sync (`SettingsAndPasswordTest.kt`, `/docs/*.md`)**:
+     - Added `SettingsAndPasswordTest` covering `AuthEngine.validateChangePassword`, `AppSettingsDefaults.presetFor`, and `AppSettingsState` defaults.
+     - Verified clean `compile_applet` build and 100% pass across all 10 pure JVM unit test suites, and updated all 4 `/docs/` flow tracking files.
+
+### Entry 039 — Fatal Flaws #1 & #2 Resolved (Safe Internal Photo Copy Fallback & Optional Event Space Permissions Enforcement)
+- **Trigger**: User asked to tackle `docs/fatal_flaws.md` one flaw at a time and approved implementing all steps for Fatal Flaw #2 (plus tightening the #1 photo-copy fallback edge case).
+- **Alterations Made**:
+  1. **Photo Persistence Hardening (`VenueCoverImage.kt`, `EventSpaceCreateEditScreen.kt`, `CatalogueCreateEditScreen.kt`)**:
+     - Verified all three active photo pickers already persist copies inside `filesDir/venue_covers/`.
+     - Updated `copyPickedImageToInternalStorage(...)` to delete any empty temp file and return `null` on read/write failure instead of falling back to a temporary `content://` URI, showing Snackbar feedback if a picked photo fails to save locally.
+  2. **Optional Event Space Permissions Enforcement (`EventSpaceStepComponents.kt`, `EventSpaceCreateEditScreen.kt`, `EventSpaceAddOnsComponents.kt`, `CatalogueCreateEditScreen.kt`, `MainActivity.kt`)**:
+     - Passed `ES_MANAGE_QUESTIONS`, `ES_MANAGE_ADD_SPACES`, `ES_MANAGE_FACILITIES`, and `ES_MANAGE_SERVICES` into `EventSpaceCreateEditScreen` and `CatalogueCreateEditScreen`.
+     - Hid Step 1 (`Additional Questions`) when lacking `ES_MANAGE_QUESTIONS`, hid Step 3 (`Additional Event Spaces`) when lacking `ES_MANAGE_ADD_SPACES`, and hid Step 3 (`Facilities & Services`) when lacking both `ES_MANAGE_FACILITIES` and `ES_MANAGE_SERVICES`.
+     - For partial Facilities/Services access, dynamically scoped the Add button label (`Add Facility` / `Add Service`), pre-selected the permitted category in `initFormForCreate`, and grayed out / disabled the unpermitted category inside `CatalogueCreateEditScreen` with a role scope caption.
+  3. **Tests & Tracker Sync (`EventSpaceGpsAndEnforcementTest.kt`, `docs/fatal_flaws.md`)**:
+     - Added unit test verifying partial optional Event Space permissions (`ES_EDIT` + `ES_MANAGE_SERVICES` only) and marked #1 & #2 resolved in `docs/fatal_flaws.md`.
+
+### Entry 040 — Fatal Flaw #4 Resolved (Live Force-Sign-Out for Disabled/Deleted Team Members) & #3 Deferred to Backend
+- **Trigger**: User approved moving Fatal Flaw #3 (multi-tenant account isolation) to Backend integration and implementing Fatal Flaw #4 (automatic force-sign-out of active Team Member sessions if disabled or deleted).
+- **Alterations Made**:
+  1. **Session Revocation Engine & ViewModel (`AuthEngine.kt`, `AuthViewModel.kt`)**:
+     - Added `AuthEngine.evaluateTeamMemberSessionRevocation(isSignedIn, accountType, member)` returning a clear revocation message whenever a signed-in Team Member is `DISABLED` or missing/deleted (`null`).
+     - Exposed `teamMemberRevocationReason` on `AuthSessionUiState`, plus `sessionEndedNotice`, `forceSignOutWithNotice(reason, onSignedOut)`, and `clearSessionEndedNotice()` on `AuthViewModel`.
+  2. **Continuous Session Guard & Login Notice (`MainActivity.kt`, `AuthLoginScreen.kt`)**:
+     - Guarded initial auth routing and added a top-level `LaunchedEffect` in `VenueAppNavigation` that immediately signs out and returns to `Login` from any screen if an active Team Member account is disabled or deleted.
+     - Added a dismissible high-contrast notice banner above the Login card on `AuthLoginScreen` explaining why the Team Member's session ended.
+  3. **Tests & Trackers (`EventSpaceGpsAndEnforcementTest.kt`, `docs/fatal_flaws.md`, `/docs/*.md`)**:
+     - Added unit test verifying revocation triggers strictly for disabled/deleted Team Members and never for active Team Members, Owners, Customers, or signed-out states; updated `docs/fatal_flaws.md` (#3 deferred to Backend, #4 resolved) and all 4 `/docs/` flow files.
+
+### Entry 041 — Fatal Flaw #5 Resolved (Self-Bidding Guard on Own Event Spaces)
+- **Trigger**: User requested implementing Fatal Flaw #5 (preventing Owners from bidding on their own event spaces when switching to Customer View).
+- **Alterations Made**:
+  1. **Self-Bidding Domain Guard (`AuthEngine.kt`)**:
+     - Added `AuthEngine.isSelfOwnedListing(isSignedIn, accountType, sessionEmail, ownerEmail)` returning `true` for Owner/Team Member sessions or Customers whose email matches the listing owner's email, while permitting regular Customers to bid freely.
+  2. **Customer View UI & Navigation Defense (`CustomerSpaceDetailScreen.kt`, `MainActivity.kt`)**:
+     - Added `isOwnListing: Boolean` to `CustomerSpaceDetailScreen`: when `true`, replaces the bottom `Place a Bid` / `Request Booking` button with a clear `"This is your own listing. Owners cannot place bids on their own event spaces."` notice banner.
+     - Guarded `onPlaceBid` and `VenueScreen.BidSubmission` in `MainActivity.kt` so own listings can never enter `BidSubmissionScreen`.
+  3. **Tests & Trackers (`EventSpaceGpsAndEnforcementTest.kt`, `docs/fatal_flaws.md`, `/docs/*.md`)**:
+     - Added unit test covering Owner, Team Member, matching-email Customer, and distinct Customer cases; marked #5 resolved in `docs/fatal_flaws.md` and synced all 4 `/docs/` flow files.
+
+### Entry 042 — Fatal Flaw #7 Resolved (Unused Legacy Screen Removal & Status Helper Extraction)
+- **Trigger**: User requested proceeding to fix Stage 7 (`docs/fatal_flaws.md` #7 — remove the 4 unused legacy screens) as the final pre-backend cleanup step.
+- **Alterations Made**:
+  1. **Shared Helper Extraction (`BookingStatusStyles.kt`)**:
+     - Extracted the 3 active shared helper functions (`proposalStatusStyle`, `formatRemainingGateCountdown`, `confirmedBookingStatusStyle`) from the obsolete legacy files into a dedicated, lightweight `BookingStatusStyles.kt` file.
+  2. **Legacy Screen Removal**:
+     - Permanently deleted `EvidenceSubmissionScreen.kt`, `OwnerBidsListScreen.kt`, `CustomerBidsScreen.kt`, and `BookingsListScreen.kt` (along with dead `payoutStageSummaryLabel`).
+  3. **Verification & Trackers (`docs/fatal_flaws.md`, `/docs/*.md`)**:
+     - Verified clean `compile_applet` build and 100% pass across all 10 pure JVM unit test suites; marked #7 resolved and #6/#8 deferred to Backend in `docs/fatal_flaws.md`, completing all pre-backend fatal flaw items.
+
+
+
+
+
+
+
+
+

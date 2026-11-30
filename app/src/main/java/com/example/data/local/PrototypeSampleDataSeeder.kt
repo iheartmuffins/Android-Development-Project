@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import com.example.data.auth.AuthEngine
 import com.example.data.booking.BookingPeriodSnapshot
 import com.example.data.booking.BookingPolicyEngine
 import com.example.data.model.AddOnJsonCodec
@@ -15,22 +16,30 @@ import com.example.data.model.CustomQuestionAnswerSnapshot
 import com.example.data.model.CustomQuestionKind
 import com.example.data.model.EventSpaceEntity
 import com.example.data.model.NegotiationActor
+import com.example.data.model.NegotiationChangeJsonCodec
+import com.example.data.model.NegotiationChangeKeys
 import com.example.data.model.NegotiationHistoryEventEntity
 import com.example.data.model.OpenAnswerType
 import com.example.data.model.PayoutStageStatus
+import com.example.data.model.PendingAddOnAlteration
+import com.example.data.model.PeriodAddOnChangeType
 import com.example.data.model.PeriodAddOnSelection
 import com.example.data.model.PeriodAddOnType
 import com.example.data.model.PeriodPendingChangeType
+import com.example.data.model.RemovedAddOnNotice
 import com.example.data.model.RoleConfigMode
 import com.example.data.model.SpaceAccessScopeType
-import com.example.data.model.HostTypeOptions
 import com.example.data.model.ProfileRole
+import com.example.data.model.TeamActivityCategory
+import com.example.data.model.TeamActivityLogEntity
+import com.example.data.model.TeamActivityScope
 import com.example.data.model.TeamMemberEntity
 import com.example.data.model.TeamMemberStatus
 import com.example.data.model.TeamRoleEntity
 import com.example.data.model.UserProfileEntity
 import com.example.data.repository.CatalogueRepository
 import com.example.data.repository.EventSpaceRepository
+import com.example.data.roles.RoleActivityFilterEngine
 import com.example.data.roles.RolePermissionEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,13 +93,15 @@ object PrototypeSampleDataSeeder {
                     id = UserProfileEntity.OWNER_PROFILE_ID,
                     profileRole = ProfileRole.OWNER,
                     displayName = "Meridian Hospitality Group",
-                    hostType = HostTypeOptions.BUSINESS,
                     bio = "Independent San Francisco venue group curating architectural event halls, sunlit lofts, and full-service banquet spaces for weddings, launches, and summits.",
                     city = "San Francisco, CA",
                     photoUri = null,
                     memberSinceLabel = "2023",
-                    privateEmail = "maya.lin@venueops.com",
+                    privateEmail = "maya.lin@venuebay.com",
                     privatePhone = "+1 415 890 2311",
+                    ownerCode = UserProfileEntity.DEMO_OWNER_CODE,
+                    passwordHash = AuthEngine.hashPasswordSecure("VenueBay#101"),
+                    isVenueManagementEnabled = true,
                     updatedAt = now
                 )
             )
@@ -101,13 +112,14 @@ object PrototypeSampleDataSeeder {
                     id = UserProfileEntity.CUSTOMER_PROFILE_ID,
                     profileRole = ProfileRole.CUSTOMER,
                     displayName = "Alex Rivera",
-                    hostType = "",
                     bio = "Event organizer hosting community showcases, corporate workshops, and private celebrations across the Bay Area.",
                     city = "San Francisco, CA",
                     photoUri = null,
                     memberSinceLabel = "2025",
                     privateEmail = "alex.rivera@example.com",
                     privatePhone = "+1 415 555 0148",
+                    ownerCode = "",
+                    passwordHash = AuthEngine.hashPasswordSecure("VenueBay#101"),
                     updatedAt = now
                 )
             )
@@ -182,13 +194,14 @@ object PrototypeSampleDataSeeder {
             )
 
             if (roleDao.countMembers() == 0) {
-                roleDao.insertMember(
+                val mayaId = roleDao.insertMember(
                     TeamMemberEntity(
                         fullName = "Maya Lin",
-                        contactEmailOrPhone = "maya.lin@venueops.com • +1 415 890 2311",
-                        email = "maya.lin@venueops.com",
+                        contactEmailOrPhone = "maya.lin@venuebay.com • +1 415 890 2311",
+                        email = "maya.lin@venuebay.com",
                         contactNumber = "+1 415 890 2311",
-                        passwordHash = RolePermissionEngine.hashPassword("VenueOps#101"),
+                        ownerCode = UserProfileEntity.DEMO_OWNER_CODE,
+                        passwordHash = AuthEngine.hashPasswordSecure("VenueBay#101"),
                         roleId = opsRoleId,
                         assignedRoleIdsJson = RolePermissionEngine.serializeRoleIds(setOf(opsRoleId)),
                         roleNameSnapshot = "Venue Operations Manager",
@@ -200,13 +213,14 @@ object PrototypeSampleDataSeeder {
                         updatedAt = now - 10 * hour
                     )
                 )
-                roleDao.insertMember(
+                val devonId = roleDao.insertMember(
                     TeamMemberEntity(
                         fullName = "Devon Brooks",
-                        contactEmailOrPhone = "devon.brooks@venueops.com • +1 415 890 4412",
-                        email = "devon.brooks@venueops.com",
+                        contactEmailOrPhone = "devon.brooks@venuebay.com • +1 415 890 4412",
+                        email = "devon.brooks@venuebay.com",
                         contactNumber = "+1 415 890 4412",
-                        passwordHash = RolePermissionEngine.hashPassword("VenueOps#202"),
+                        ownerCode = UserProfileEntity.DEMO_OWNER_CODE,
+                        passwordHash = AuthEngine.hashPasswordSecure("VenueBay#202"),
                         roleId = bidRoleId,
                         assignedRoleIdsJson = RolePermissionEngine.serializeRoleIds(setOf(bidRoleId)),
                         roleNameSnapshot = "Bid & Pricing Specialist",
@@ -218,13 +232,14 @@ object PrototypeSampleDataSeeder {
                         updatedAt = now - 6 * hour
                     )
                 )
-                roleDao.insertMember(
+                val priyaId = roleDao.insertMember(
                     TeamMemberEntity(
                         fullName = "Priya Patel",
-                        contactEmailOrPhone = "priya.patel@venueops.com • +1 415 890 7789",
-                        email = "priya.patel@venueops.com",
+                        contactEmailOrPhone = "priya.patel@venuebay.com • +1 415 890 7789",
+                        email = "priya.patel@venuebay.com",
                         contactNumber = "+1 415 890 7789",
-                        passwordHash = RolePermissionEngine.hashPassword("VenueOps#303"),
+                        ownerCode = UserProfileEntity.DEMO_OWNER_CODE,
+                        passwordHash = AuthEngine.hashPasswordSecure("VenueBay#303"),
                         roleId = deskRoleId,
                         assignedRoleIdsJson = RolePermissionEngine.serializeRoleIds(setOf(deskRoleId)),
                         roleNameSnapshot = "Front Desk Coordinator",
@@ -236,6 +251,215 @@ object PrototypeSampleDataSeeder {
                         updatedAt = now - 2 * hour
                     )
                 )
+
+                if (roleDao.countActivityLogs() == 0) {
+                    val day = 24 * hour
+                    roleDao.insertActivityLogs(
+                        listOf(
+                            // --- Venue Operations Manager & Maya Lin ---
+                            TeamActivityLogEntity(
+                                actorMemberId = null,
+                                actorName = "Account Owner",
+                                roleId = opsRoleId,
+                                roleNameSnapshot = "Venue Operations Manager",
+                                activityScope = TeamActivityScope.ROLE_ADMIN,
+                                category = TeamActivityCategory.ROLE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.RM_ROLES_CREATE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_ROLES_CREATE),
+                                actionTitle = "Created Role",
+                                actionDetails = "Created role \"Venue Operations Manager\" with Event Spaces, Date & Schedule Management, and Confirmed Bookings permissions.",
+                                targetName = "Venue Operations Manager",
+                                timestamp = now - 6 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = null,
+                                actorName = "Account Owner",
+                                roleId = opsRoleId,
+                                roleNameSnapshot = "Venue Operations Manager",
+                                activityScope = TeamActivityScope.ROLE_ADMIN,
+                                category = TeamActivityCategory.ROLE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.RM_PEOPLE_INVITE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_INVITE),
+                                actionTitle = "Assigned Team Member",
+                                actionDetails = "Created account for Maya Lin with All Event Spaces access.",
+                                targetName = "Maya Lin",
+                                timestamp = now - 5 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = mayaId,
+                                actorName = "Maya Lin",
+                                roleId = opsRoleId,
+                                roleNameSnapshot = "Venue Operations Manager",
+                                activityScope = TeamActivityScope.MEMBER_ACTION,
+                                category = TeamActivityCategory.EVENT_SPACES,
+                                permissionKey = RolePermissionEngine.ES_EDIT,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.ES_EDIT),
+                                actionTitle = "Updated Event Space Pricing",
+                                actionDetails = "Adjusted evening starting rate and refund cutoff notes on ${ballroom.name}.",
+                                targetName = ballroom.name,
+                                timestamp = now - 3 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = mayaId,
+                                actorName = "Maya Lin",
+                                roleId = opsRoleId,
+                                roleNameSnapshot = "Venue Operations Manager",
+                                activityScope = TeamActivityScope.MEMBER_ACTION,
+                                category = TeamActivityCategory.DATE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.DM_DAY_WINDOWS,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.DM_DAY_WINDOWS),
+                                actionTitle = "Extended Operating Window",
+                                actionDetails = "Extended evening hours to 22:00 for weekend gala readiness on ${ballroom.name}.",
+                                targetName = ballroom.name,
+                                timestamp = now - 2 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = mayaId,
+                                actorName = "Maya Lin",
+                                roleId = opsRoleId,
+                                roleNameSnapshot = "Venue Operations Manager",
+                                activityScope = TeamActivityScope.MEMBER_ACTION,
+                                category = TeamActivityCategory.CONFIRMED_BOOKINGS,
+                                permissionKey = RolePermissionEngine.CB_MANAGE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.CB_MANAGE),
+                                actionTitle = "Confirmed Stage 1 Availability",
+                                actionDetails = "Verified space readiness for Sterling-Nguyen Wedding Reception.",
+                                targetName = "Sterling-Nguyen Wedding Reception",
+                                timestamp = now - 5 * hour
+                            ),
+
+                            // --- Bid & Pricing Specialist & Devon Brooks ---
+                            TeamActivityLogEntity(
+                                actorMemberId = null,
+                                actorName = "Account Owner",
+                                roleId = bidRoleId,
+                                roleNameSnapshot = "Bid & Pricing Specialist",
+                                activityScope = TeamActivityScope.ROLE_ADMIN,
+                                category = TeamActivityCategory.ROLE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.RM_ROLES_CREATE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_ROLES_CREATE),
+                                actionTitle = "Created Role",
+                                actionDetails = "Created Advanced role \"Bid & Pricing Specialist\" with 5 permissions.",
+                                targetName = "Bid & Pricing Specialist",
+                                timestamp = now - 4 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = null,
+                                actorName = "Account Owner",
+                                roleId = bidRoleId,
+                                roleNameSnapshot = "Bid & Pricing Specialist",
+                                activityScope = TeamActivityScope.ROLE_ADMIN,
+                                category = TeamActivityCategory.ROLE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.RM_PEOPLE_INVITE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_INVITE),
+                                actionTitle = "Assigned Team Member",
+                                actionDetails = "Created account for Devon Brooks scoped to ${ballroom.name}.",
+                                targetName = "Devon Brooks",
+                                timestamp = now - 3 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = devonId,
+                                actorName = "Devon Brooks",
+                                roleId = bidRoleId,
+                                roleNameSnapshot = "Bid & Pricing Specialist",
+                                activityScope = TeamActivityScope.MEMBER_ACTION,
+                                category = TeamActivityCategory.BID_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.BM_MANAGE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.BM_MANAGE),
+                                actionTitle = "Sent Counter-Proposal",
+                                actionDetails = "Proposed updated main space rate (USD 315.00) and courtyard schedule on Indie Art Pop-Up Exhibition.",
+                                targetName = "Indie Art Pop-Up Exhibition",
+                                timestamp = now - 1 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = devonId,
+                                actorName = "Devon Brooks",
+                                roleId = bidRoleId,
+                                roleNameSnapshot = "Bid & Pricing Specialist",
+                                activityScope = TeamActivityScope.MEMBER_ACTION,
+                                category = TeamActivityCategory.BID_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.BM_MANAGE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.BM_MANAGE),
+                                actionTitle = "Accepted Terms for Final Review",
+                                actionDetails = "Marked Tech Founders Fireside Dinner terms agreed and queued Final Review.",
+                                targetName = "Tech Founders Fireside Dinner",
+                                timestamp = now - 6 * hour
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = devonId,
+                                actorName = "Devon Brooks",
+                                roleId = bidRoleId,
+                                roleNameSnapshot = "Bid & Pricing Specialist",
+                                activityScope = TeamActivityScope.MEMBER_ACTION,
+                                category = TeamActivityCategory.BID_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.BM_VIEW,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.BM_VIEW),
+                                actionTitle = "Reviewed Incoming Bid",
+                                actionDetails = "Inspected customer proposal details and custom question answers for Autumn Charity Gala 2026.",
+                                targetName = "Autumn Charity Gala 2026",
+                                timestamp = now - 2 * hour
+                            ),
+
+                            // --- Front Desk Coordinator & Priya Patel ---
+                            TeamActivityLogEntity(
+                                actorMemberId = null,
+                                actorName = "Account Owner",
+                                roleId = deskRoleId,
+                                roleNameSnapshot = "Front Desk Coordinator",
+                                activityScope = TeamActivityScope.ROLE_ADMIN,
+                                category = TeamActivityCategory.ROLE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.RM_ROLES_CREATE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_ROLES_CREATE),
+                                actionTitle = "Created Role",
+                                actionDetails = "Created Advanced role \"Front Desk Coordinator\" for daily slot monitoring and arrivals.",
+                                targetName = "Front Desk Coordinator",
+                                timestamp = now - 3 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = priyaId,
+                                actorName = "Priya Patel",
+                                roleId = deskRoleId,
+                                roleNameSnapshot = "Front Desk Coordinator",
+                                activityScope = TeamActivityScope.MEMBER_ACTION,
+                                category = TeamActivityCategory.DATE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.DM_MANAGE_SLOTS,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.DM_MANAGE_SLOTS),
+                                actionTitle = "Toggled Time Slot Off",
+                                actionDetails = "Turned off 18:00–19:00 maintenance slot on ${loft.name}.",
+                                targetName = loft.name,
+                                timestamp = now - 1 * day
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = priyaId,
+                                actorName = "Priya Patel",
+                                roleId = deskRoleId,
+                                roleNameSnapshot = "Front Desk Coordinator",
+                                activityScope = TeamActivityScope.MEMBER_ACTION,
+                                category = TeamActivityCategory.CONFIRMED_BOOKINGS,
+                                permissionKey = RolePermissionEngine.CB_VIEW,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.CB_VIEW),
+                                actionTitle = "Checked Arrival Schedule",
+                                actionDetails = "Reviewed upcoming arrival checklist and contact details for ${loft.name}.",
+                                targetName = loft.name,
+                                timestamp = now - 8 * hour
+                            ),
+                            TeamActivityLogEntity(
+                                actorMemberId = null,
+                                actorName = "Account Owner",
+                                roleId = deskRoleId,
+                                roleNameSnapshot = "Front Desk Coordinator",
+                                activityScope = TeamActivityScope.ROLE_ADMIN,
+                                category = TeamActivityCategory.ROLE_MANAGEMENT,
+                                permissionKey = RolePermissionEngine.RM_PEOPLE_CHANGE,
+                                permissionLabel = RoleActivityFilterEngine.permissionLabelForKey(RolePermissionEngine.RM_PEOPLE_CHANGE),
+                                actionTitle = "Disabled Team Account",
+                                actionDetails = "Temporarily disabled account access for Priya Patel.",
+                                targetName = "Priya Patel",
+                                timestamp = now - 2 * hour
+                            )
+                        )
+                    )
+                }
             }
         }
     }
@@ -341,7 +565,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "alex.rivera@example.com",
                     bidderPhone = "+1 415 555 0148",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = false,
                     customerContactSharingEnabled = true,
@@ -420,8 +644,42 @@ object PrototypeSampleDataSeeder {
                 )
             )
 
-            // 2. COUNTER_BY_CUSTOMER — Needs Owner Action with live staged alteration diff
+            // 2. COUNTER_BY_CUSTOMER — Needs Owner Action with granular Schedule, Main Price, Add-On alteration, and Customer-removed notice
             val launchDate = BookingPolicyEngine.addDaysIso(today, 21)
+            val launchCourtyardKey = NegotiationChangeKeys.addOnIdentityKey(PeriodAddOnType.LINKED_SPACE, courtyard.id)
+            val launchAddOns = listOf(
+                PeriodAddOnSelection(
+                    addOnType = PeriodAddOnType.LINKED_SPACE,
+                    targetId = courtyard.id,
+                    nameSnapshot = courtyard.name,
+                    categoryLabel = "Event Space",
+                    startingPriceSubtotal = 220.0,
+                    offerAmount = 210.0,
+                    selectedTimeRangesLabel = "10:00–12:00",
+                    selectedSlotStartTimes = listOf("10:00", "11:00"),
+                    coverImageUri = courtyardMainPic
+                )
+            )
+            val launchPendingAddOns = listOf(
+                PendingAddOnAlteration(
+                    addOnKey = launchCourtyardKey,
+                    addOnType = PeriodAddOnType.LINKED_SPACE,
+                    targetId = courtyard.id,
+                    nameSnapshot = courtyard.name,
+                    changeType = PeriodAddOnChangeType.ALTER,
+                    proposedOfferAmount = 195.0,
+                    proposedSlotStartTimes = listOf("11:00", "12:00"),
+                    proposedTimeRangesLabel = "11:00–13:00"
+                )
+            )
+            val launchRemovedNotices = listOf(
+                RemovedAddOnNotice(
+                    addOnKey = "SERVICE_999",
+                    nameSnapshot = "Dedicated AV Technician",
+                    removedByActor = NegotiationActor.CUSTOMER,
+                    removedAtVersion = 3
+                )
+            )
             bidDao.insertProposalWithPeriods(
                 proposal = BidProposalEntity(
                     spaceId = loft.id,
@@ -432,7 +690,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "marcus.thorne@pulsewearables.io",
                     bidderPhone = "+1 415 555 0144",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = true,
                     customerContactSharingEnabled = true,
@@ -442,8 +700,8 @@ object PrototypeSampleDataSeeder {
                     plannedUseDescription = "Press demo day for wearable hardware launch with 4 interactive demo stations and refreshments.",
                     expectedAttendees = 38,
                     setupEquipmentNotes = "Requires fiber Wi-Fi and 4 modular work tables.",
-                    totalStartingPrice = 390.0,
-                    totalOfferAmount = 360.0,
+                    totalStartingPrice = 610.0,
+                    totalOfferAmount = 570.0,
                     isPlatformPaymentsSnapshot = loft.isPlatformPaymentsEnabled,
                     paymentGateTimerMinutesSnapshot = loft.paymentGateTimerMinutes,
                     refundCutoffDaysSnapshot = loft.refundCutoffDays,
@@ -466,6 +724,7 @@ object PrototypeSampleDataSeeder {
                         startingPriceSubtotal = 390.0,
                         offerAmount = 360.0,
                         minRequiredTotalSnapshot = 300.0,
+                        attachedAddOnsJson = AddOnJsonCodec.serializePeriodAddOns(launchAddOns),
                         pendingChangeType = PeriodPendingChangeType.ALTER,
                         pendingDateIso = launchDate,
                         pendingStartTime = "11:00",
@@ -473,7 +732,9 @@ object PrototypeSampleDataSeeder {
                         pendingSlotStartTimesJson = JSONArray(listOf("11:00", "12:00", "13:00", "14:00", "15:00", "16:00")).toString(),
                         pendingSlotCount = 6,
                         pendingOfferAmount = 385.0,
-                        pendingProposedBy = NegotiationActor.CUSTOMER
+                        pendingProposedBy = NegotiationActor.CUSTOMER,
+                        pendingAddOnChangesJson = NegotiationChangeJsonCodec.serializePendingAddOnChanges(launchPendingAddOns),
+                        removedAddOnNoticesJson = NegotiationChangeJsonCodec.serializeRemovedAddOnNotices(launchRemovedNotices)
                     )
                 ),
                 initialEvents = listOf(
@@ -528,7 +789,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "sophia.chen@founderscircle.co",
                     bidderPhone = "+1 415 555 0175",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = false,
                     customerContactSharingEnabled = false,
@@ -592,8 +853,34 @@ object PrototypeSampleDataSeeder {
                 )
             )
 
-            // 4. COUNTER_BY_OWNER — Waiting on Customer response
+            // 4. COUNTER_BY_OWNER — Waiting on Customer response with granular Main Price & Attached Space alterations
             val popupDate = BookingPolicyEngine.addDaysIso(today, 29)
+            val popupCourtyardKey = NegotiationChangeKeys.addOnIdentityKey(PeriodAddOnType.LINKED_SPACE, courtyard.id)
+            val popupAddOns = listOf(
+                PeriodAddOnSelection(
+                    addOnType = PeriodAddOnType.LINKED_SPACE,
+                    targetId = courtyard.id,
+                    nameSnapshot = courtyard.name,
+                    categoryLabel = "Event Space",
+                    startingPriceSubtotal = 220.0,
+                    offerAmount = 200.0,
+                    selectedTimeRangesLabel = "12:00–14:00",
+                    selectedSlotStartTimes = listOf("12:00", "13:00"),
+                    coverImageUri = courtyardMainPic
+                )
+            )
+            val popupPendingAddOns = listOf(
+                PendingAddOnAlteration(
+                    addOnKey = popupCourtyardKey,
+                    addOnType = PeriodAddOnType.LINKED_SPACE,
+                    targetId = courtyard.id,
+                    nameSnapshot = courtyard.name,
+                    changeType = PeriodAddOnChangeType.ALTER,
+                    proposedOfferAmount = 220.0,
+                    proposedSlotStartTimes = listOf("13:00", "14:00"),
+                    proposedTimeRangesLabel = "13:00–15:00"
+                )
+            )
             bidDao.insertProposalWithPeriods(
                 proposal = BidProposalEntity(
                     spaceId = loft.id,
@@ -604,7 +891,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "liam@indieprintstudio.art",
                     bidderPhone = "+1 415 555 0163",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = true,
                     customerContactSharingEnabled = false,
@@ -614,8 +901,8 @@ object PrototypeSampleDataSeeder {
                     plannedUseDescription = "Curated weekend print and ceramic showcase featuring 8 local artists.",
                     expectedAttendees = 40,
                     setupEquipmentNotes = "Track lighting dimmed to 75% and open floor layout.",
-                    totalStartingPrice = 325.0,
-                    totalOfferAmount = 290.0,
+                    totalStartingPrice = 545.0,
+                    totalOfferAmount = 490.0,
                     isPlatformPaymentsSnapshot = loft.isPlatformPaymentsEnabled,
                     paymentGateTimerMinutesSnapshot = loft.paymentGateTimerMinutes,
                     refundCutoffDaysSnapshot = loft.refundCutoffDays,
@@ -638,6 +925,7 @@ object PrototypeSampleDataSeeder {
                         startingPriceSubtotal = 325.0,
                         offerAmount = 290.0,
                         minRequiredTotalSnapshot = 250.0,
+                        attachedAddOnsJson = AddOnJsonCodec.serializePeriodAddOns(popupAddOns),
                         pendingChangeType = PeriodPendingChangeType.ALTER,
                         pendingDateIso = popupDate,
                         pendingStartTime = "12:00",
@@ -645,7 +933,8 @@ object PrototypeSampleDataSeeder {
                         pendingSlotStartTimesJson = JSONArray(listOf("12:00", "13:00", "14:00", "15:00", "16:00")).toString(),
                         pendingSlotCount = 5,
                         pendingOfferAmount = 315.0,
-                        pendingProposedBy = NegotiationActor.OWNER
+                        pendingProposedBy = NegotiationActor.OWNER,
+                        pendingAddOnChangesJson = NegotiationChangeJsonCodec.serializePendingAddOnChanges(popupPendingAddOns)
                     )
                 ),
                 initialEvents = listOf(
@@ -726,7 +1015,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "chloe.sterling@example.com",
                     bidderPhone = "+1 415 555 0118",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = true,
                     customerContactSharingEnabled = true,
@@ -804,7 +1093,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "chloe.sterling@example.com",
                     bidderPhone = "+1 415 555 0118",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = true,
                     customerContactSharingEnabled = true,
@@ -861,7 +1150,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "naomi@solsticemag.com",
                     bidderPhone = "+1 415 555 0131",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = false,
                     customerContactSharingEnabled = true,
@@ -925,7 +1214,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "naomi@solsticemag.com",
                     bidderPhone = "+1 415 555 0131",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = false,
                     customerContactSharingEnabled = true,
@@ -980,7 +1269,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "daniel.park@meridiangroup.com",
                     bidderPhone = "+1 415 555 0186",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = true,
                     customerContactSharingEnabled = true,
@@ -1046,7 +1335,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "daniel.park@meridiangroup.com",
                     bidderPhone = "+1 415 555 0186",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = true,
                     customerContactSharingEnabled = true,
@@ -1113,7 +1402,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "jordan@kimpodcasts.fm",
                     bidderPhone = "+1 415 555 0199",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = false,
                     customerContactSharingEnabled = false,
@@ -1177,7 +1466,7 @@ object PrototypeSampleDataSeeder {
                     bidderEmail = "jordan@kimpodcasts.fm",
                     bidderPhone = "+1 415 555 0199",
                     ownerContactName = "Maya Lin",
-                    ownerContactEmail = "maya.lin@venueops.com",
+                    ownerContactEmail = "maya.lin@venuebay.com",
                     ownerContactPhone = "+1 415 890 2311",
                     ownerContactSharingEnabled = false,
                     customerContactSharingEnabled = false,
