@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.local.EventSpaceDao
 import com.example.data.model.EventSpaceEntity
+import com.example.data.remote.FirestoreDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -13,7 +14,10 @@ import com.example.data.model.CustomQuestionConfig
 import com.example.data.model.CustomQuestionKind
 import com.example.data.model.OpenAnswerType
 
-class EventSpaceRepository(private val dao: EventSpaceDao) {
+class EventSpaceRepository(
+    private val dao: EventSpaceDao,
+    private val firestoreDataSource: FirestoreDataSource? = null
+) {
 
     val allSpaces: Flow<List<EventSpaceEntity>> = dao.getAllSpaces()
 
@@ -24,11 +28,42 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
     }
 
     suspend fun insertSpace(space: EventSpaceEntity): Long = withContext(Dispatchers.IO) {
-        dao.insertSpace(space)
+        val id = dao.insertSpace(space)
+        try {
+            firestoreDataSource?.saveEventSpace(
+                id.toString(),
+                mapOf(
+                    "name" to space.name,
+                    "description" to space.description,
+                    "spaceType" to space.spaceType,
+                    "capacity" to space.capacity,
+                    "address" to space.address,
+                    "startingPrice" to space.startingPricePerSlot
+                )
+            )
+        } catch (_: Exception) {
+            // Offline fallback / graceful handling
+        }
+        id
     }
 
     suspend fun updateSpace(space: EventSpaceEntity) = withContext(Dispatchers.IO) {
         dao.updateSpace(space)
+        try {
+            firestoreDataSource?.saveEventSpace(
+                space.id.toString(),
+                mapOf(
+                    "name" to space.name,
+                    "description" to space.description,
+                    "spaceType" to space.spaceType,
+                    "capacity" to space.capacity,
+                    "address" to space.address,
+                    "startingPrice" to space.startingPricePerSlot
+                )
+            )
+        } catch (_: Exception) {
+            // Offline fallback
+        }
     }
 
     suspend fun deleteSpace(space: EventSpaceEntity) = withContext(Dispatchers.IO) {
@@ -193,7 +228,7 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
                 startingPricePerSlot = 110.0,
                 currency = "USD",
                 unavailableDatesJson = JSONArray(listOf("2026-12-24")).toString(),
-                isBiddingEnabled = false, // Fixed-rate venue
+                isBiddingEnabled = false,
                 minAcceptableBidPerSlot = null,
                 isPlatformPaymentsEnabled = false,
                 additionalInfo = "Acoustic and amplified music allowed until 21:30. Weather tents permitted upon request.",
@@ -209,7 +244,6 @@ class EventSpaceRepository(private val dao: EventSpaceDao) {
             val loftId = dao.insertSpace(loft)
             val courtyardId = dao.insertSpace(courtyard)
 
-            // Link existing configured spaces as optional Additional Event Spaces
             dao.updateSpace(
                 ballroom.copy(
                     id = ballroomId,
